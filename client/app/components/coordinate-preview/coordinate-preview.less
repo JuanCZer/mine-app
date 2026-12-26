@@ -1,0 +1,72 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+section {
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface-input);
+}
+strong {
+  display: block;
+  padding: 12px 14px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.preview {
+  position: relative;
+  min-height: 280px;
+}
+.map {
+  height: 280px;
+  width: 100%;
+}
+.map[hidden] {
+  display: none;
+}
+.notice {
+  min-height: 280px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 0;
+  padding: 24px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
+.notice p {
+  margin: 0;
+}
+.error {
+  color: var(--danger);
+}
+.loading {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  background: var(--surface-input);
+  font-size: 12px;
+  pointer-events: none;
+}
+button {
+  padding: 8px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-input);
+  color: var(--text);
+  cursor: pointer;
+}
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}

@@ -66,6 +66,8 @@
                   }}<input
                     type="number"
                     formControlName="altitude"
+                    (blur)="updateCoordinatePreview()"
+                    (keydown.enter)="$event.preventDefault(); updateCoordinatePreview()"
                     min="-90"
                     max="90"
                     step="any"
@@ -76,6 +78,8 @@
                   }}<input
                     type="number"
                     formControlName="longitude"
+                    (blur)="updateCoordinatePreview()"
+                    (keydown.enter)="$event.preventDefault(); updateCoordinatePreview()"
                     min="-180"
                     max="180"
                     step="any"
@@ -83,17 +87,7 @@
                 /></label>
               </div>
             </div>
-            <aside
-              class="identity-review"
-              [attr.aria-label]="dictionary.workflow.notes.identityReference.heading"
-            >
-              <strong>{{ dictionary.workflow.notes.identityReference.heading }}</strong>
-              <p>{{ dictionary.workflow.notes.identityReference.hint }}</p>
-              <ul>
-                <li>{{ dictionary.workflow.notes.identityReference.identifier }}</li>
-                <li>{{ dictionary.workflow.notes.identityReference.area }}</li>
-              </ul>
-            </aside>
+            <app-coordinate-preview [coordinates]="previewCoordinates()" />
           </div>
           <label
             >{{ dictionary.workflow.notes.content

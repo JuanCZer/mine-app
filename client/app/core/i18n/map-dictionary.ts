@@ -1,4 +1,10 @@
 export const es = {
+  coordinatePreview: {
+    heading: 'Vista previa de coordenadas',
+    emptyHint:
+      'Completa una latitud entre −90 y 90 y una longitud entre −180 y 180. Pulsa Enter o sal del campo para mostrar la ubicación.',
+    marker: 'Coordenadas introducidas',
+  },
   eyebrow: 'UBICACIÓN DE INCIDENCIAS',
   heading: 'Mapa de zonas de proximidad.',
   intro: 'Las zonas representan un radio de 1 km alrededor de cada incidencia.',
@@ -186,6 +192,12 @@ export const es = {
 };
 
 export const en: typeof es = {
+  coordinatePreview: {
+    heading: 'Coordinate preview',
+    emptyHint:
+      'Enter a latitude between −90 and 90 and a longitude between −180 and 180. Press Enter or leave the field to display the location.',
+    marker: 'Entered coordinates',
+  },
   eyebrow: 'INCIDENT LOCATIONS',
   heading: 'Incident proximity map.',
   intro: 'Zones represent a 1 km radius around each incident.',

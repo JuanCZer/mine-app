@@ -5,13 +5,17 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { ActivatedRoute, Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { NoteWorkflowPanel } from '../../components/notes/note-workflow';
+import {
+  CoordinatePreview,
+  PreviewCoordinates,
+} from '../../components/coordinate-preview/coordinate-preview';
 import { Note } from '../../core/models/note.model';
 import { emptyNoteWorkflow, noteProgress } from '../../core/models/note-workflow.model';
 import { NotesService } from '../../core/services/notes.service';
 
 @Component({
   selector: 'app-notes',
-  imports: [ReactiveFormsModule, NoteWorkflowPanel],
+  imports: [ReactiveFormsModule, NoteWorkflowPanel, CoordinatePreview],
   templateUrl: './notes.html',
   styleUrl: './notes.less',
 })
@@ -30,6 +34,7 @@ export class NotesPage implements OnInit {
   readonly phaseDirty = signal(false);
   readonly resetToken = signal(0);
   readonly draftVersion = signal(0);
+  readonly previewCoordinates = signal<PreviewCoordinates | null>(null);
   readonly message = this.i18n.message();
   readonly error = this.i18n.message();
   readonly noteProgress = (note: Note) => noteProgress(note, this.dictionary.workflow);
@@ -93,10 +98,31 @@ export class NotesPage implements OnInit {
     this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
       this.baseDirty.set(true);
       this.draftVersion.update((value) => value + 1);
+      const preview = this.previewCoordinates();
+      const { altitude, longitude } = this.form.getRawValue();
+      if (preview && (preview.latitude !== altitude || preview.longitude !== longitude)) {
+        this.previewCoordinates.set(null);
+      }
     });
   }
   ngOnInit() {
     void this.load();
+  }
+  updateCoordinatePreview() {
+    // The existing API calls its latitude field "altitude"; preserve that contract.
+    const { altitude: latitude, longitude } = this.form.getRawValue();
+    const valid =
+      typeof latitude === 'number' &&
+      Number.isFinite(latitude) &&
+      latitude >= -90 &&
+      latitude <= 90 &&
+      typeof longitude === 'number' &&
+      Number.isFinite(longitude) &&
+      longitude >= -180 &&
+      longitude <= 180;
+    const previous = this.previewCoordinates();
+    if (valid && previous?.latitude === latitude && previous.longitude === longitude) return;
+    this.previewCoordinates.set(valid ? { latitude, longitude } : null);
   }
   async load() {
     if (!this.canLeave()) return;
@@ -139,6 +165,7 @@ export class NotesPage implements OnInit {
       { title: '', content: '', state: '', altitude: null, longitude: null },
       { emitEvent: false },
     );
+    this.updateCoordinatePreview();
     this.baseDirty.set(false);
     this.draftVersion.update((value) => value + 1);
     this.phaseDirty.set(false);
@@ -164,6 +191,7 @@ export class NotesPage implements OnInit {
     );
     if (this.baseLocked()) this.form.disable({ emitEvent: false });
     else this.form.enable({ emitEvent: false });
+    this.updateCoordinatePreview();
     this.baseDirty.set(false);
     this.draftVersion.update((value) => value + 1);
     void this.router.navigate([], {

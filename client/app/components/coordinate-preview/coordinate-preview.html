@@ -1,0 +1,16 @@
+<section [attr.aria-label]="dictionary.map.coordinatePreview.heading">
+  <strong>{{ dictionary.map.coordinatePreview.heading }}</strong>
+  <div class="preview">
+    <div #mapContainer class="map" [hidden]="!coordinates() || !!error()"></div>
+    @if (!coordinates()) {
+      <p class="notice" role="status">{{ dictionary.map.coordinatePreview.emptyHint }}</p>
+    } @else if (error()) {
+      <div class="notice error" role="alert">
+        <p>{{ error() }}</p>
+        <button type="button" (click)="retry()">{{ dictionary.workflow.editor.retry }}</button>
+      </div>
+    } @else if (loading()) {
+      <p class="loading" role="status">{{ dictionary.map.loading }}</p>
+    }
+  </div>
+</section>
