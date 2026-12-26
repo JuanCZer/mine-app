@@ -207,7 +207,7 @@ label {
   border: 1px solid var(--line);
   border-radius: 8px;
 }
-.check.inline {
+.row > label {
   align-self: end;
 }
 .techint,
@@ -227,10 +227,9 @@ select,
 textarea {
   width: 100%;
   min-width: 0;
-  padding: 11px 12px;
   border: 1px solid var(--line);
   border-radius: 7px;
-  background: var(--surface-input);
+  background-color: var(--surface-input);
   color: var(--text);
   font: inherit;
   font-size: 14px;
@@ -247,6 +246,7 @@ textarea:focus {
   outline-offset: 2px;
 }
 textarea {
+  padding: 11px 12px;
   resize: vertical;
   line-height: 1.55;
 }

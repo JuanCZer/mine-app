@@ -26,6 +26,7 @@
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
+  --field-height: 2.75rem;
   --ease: 160ms ease;
 }
 * { box-sizing: border-box; }
@@ -38,6 +39,30 @@ body {
   color: var(--text);
 }
 button, input, textarea, select { font-family: inherit; }
+input:where(:not([type]), [type="text"], [type="password"], [type="search"], [type="number"], [type="datetime-local"]),
+select:not([multiple], [size]) {
+  min-width: 0;
+  height: var(--field-height);
+  margin: 0;
+  padding: 0 12px;
+}
+/* Safari's native menu button can render shorter than the requested field height. */
+select:not([multiple], [size]) {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-inline-end: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m3 6 5 5 5-5' fill='none' stroke='%23c1d0dc' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  text-overflow: ellipsis;
+}
+@media (forced-colors: active) {
+  select:not([multiple], [size]) {
+    appearance: auto;
+    background-image: none;
+    padding-inline-end: 0;
+  }
+}
 button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
   outline: 3px solid var(--focus);
