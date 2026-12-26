@@ -99,6 +99,7 @@ export interface NoteEvidence {
   reference: string;
   summary: string;
   recordedAt?: string | null;
+  recordedBy?: { userId: string; displayName?: string | null } | null;
 }
 export interface NotePhaseData {
   review: StageReview;

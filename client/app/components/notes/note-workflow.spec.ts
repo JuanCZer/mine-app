@@ -104,6 +104,39 @@ describe('Navegación libre de fases', () => {
     expect(body).not.toContain('Bloqueada');
   });
 
+  it('actualiza los catálogos al volver a una fase sin perder borradores ni recargar al escribir o traducir', async () => {
+    const first = editor('indications');
+    first.form.controls.baseline.setValue('Referencia en edición');
+    first.evidencePanel!.form.controls.reference.setValue('Evidencia pendiente');
+    await select('reconnaissance');
+
+    panel.select('indications');
+    fixture.detectChanges();
+    const request = http.expectOne(
+      (req) => req.url === '/api/catalogs' && req.params.get('stage') === 'indications',
+    );
+    expect(first.catalogsLoading()).toBe(true);
+    request.flush({
+      version: 2,
+      catalogs: {
+        soils: [
+          { id: 'new', code: 'new', label: 'Etiqueta actualizada', active: true, sortOrder: 1 },
+        ],
+      },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(first.catalogs().soils?.[0].label).toBe('Etiqueta actualizada');
+    expect(first.form.controls.baseline.value).toBe('Referencia en edición');
+    expect(first.evidencePanel!.form.controls.reference.value).toBe('Evidencia pendiente');
+    expect(fixture.nativeElement.textContent).not.toContain('Actualizar catálogos');
+
+    first.form.controls.baseline.setValue('Sigo editando');
+    TestBed.inject(I18nService).setLanguage('en');
+    fixture.detectChanges();
+    http.expectNone((req) => req.url === '/api/catalogs');
+  });
+
   it('traduce fases y pendientes sin perder borradores ni evidencia al cambiar de idioma', async () => {
     const first = editor('indications');
     first.form.controls.baseline.setValue('Mi referencia original');

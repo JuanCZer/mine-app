@@ -182,6 +182,53 @@ class PhaseApiTests(unittest.TestCase):
         self.assertIn('Recarga', conflict['error'])
         self.assertEqual(conflict['issues'], [])
 
+    def test_evidence_creator_comes_from_session_not_request(self):
+        data = self.note['workflow']['phases'][0]['data']
+        data['evidence'] = [dict(id='test-evidence', sensor='LiDAR', reference='REF-TEST',
+                                 summary='Descripción de prueba', recordedAt='2026-11-27T18:30:00Z',
+                                 recordedBy=dict(userId='forged', displayName='Autor inventado'))]
+        status, saved = self.request('PUT', f'/api/notes/{self.note["id"]}/phases/indications',
+                                    dict(expectedRevision=0, data=data))
+        self.assertEqual(status, 200)
+        entry = saved['workflow']['phases'][0]['data']['evidence'][0]
+        self.assertEqual(entry.get('recordedBy', {}).get('userId'), TEST_USER)
+        self.assertNotEqual(entry.get('recordedBy', {}).get('displayName'), 'Autor inventado')
+        self.assertEqual(entry['recordedAt'], '2026-11-27T18:30:00Z')
+
+    def test_later_save_preserves_evidence_registration(self):
+        data = self.note['workflow']['phases'][0]['data']
+        data['evidence'] = [dict(id='test-evidence', sensor='LiDAR', reference='REF-TEST',
+                                 summary='Descripción de prueba', recordedAt='2026-11-27T18:30:00Z')]
+        status, saved = self.request('PUT', f'/api/notes/{self.note["id"]}/phases/indications',
+                                    dict(expectedRevision=0, data=data))
+        self.assertEqual(status, 200)
+        data = saved['workflow']['phases'][0]['data']
+        original = dict(data['evidence'][0])
+        data['evidence'][0]['recordedAt'] = '2030-01-01T00:00:00Z'
+        data['evidence'][0]['recordedBy'] = dict(userId='forged', displayName='Otro autor')
+        status, updated = self.request('PUT', f'/api/notes/{self.note["id"]}/phases/indications',
+                                      dict(expectedRevision=saved['revision'], data=data))
+        self.assertEqual(status, 200)
+        entry = updated['workflow']['phases'][0]['data']['evidence'][0]
+        self.assertEqual(entry['recordedAt'], original['recordedAt'])
+        self.assertEqual(entry.get('recordedBy'), original.get('recordedBy'))
+
+    def test_legacy_evidence_without_registration_stays_unknown(self):
+        notes = json.loads(self.data_path.read_text())
+        stored = next(note for note in notes if note['id'] == self.note['id'])
+        data = stored['workflow']['phases'][0]['data']
+        data['evidence'] = [dict(id='legacy-evidence', sensor='LiDAR', reference='REF-LEGACY',
+                                 summary='Referencia histórica sin autoría')]
+        self.data_path.write_text(json.dumps(notes))
+        data['evidence'][0]['recordedAt'] = '2030-01-01T00:00:00Z'
+        data['evidence'][0]['recordedBy'] = dict(userId=TEST_USER, displayName='Atribución incorrecta')
+        status, saved = self.request('PUT', f'/api/notes/{self.note["id"]}/phases/indications',
+                                    dict(expectedRevision=0, data=data))
+        self.assertEqual(status, 200)
+        entry = saved['workflow']['phases'][0]['data']['evidence'][0]
+        self.assertIsNone(entry.get('recordedBy'))
+        self.assertIsNone(entry.get('recordedAt'))
+
     def test_localizable_validation_issues_preserve_order_and_parameters(self):
         data = complete_data('indications')
         data['review']['baseline'] = ''

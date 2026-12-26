@@ -1,0 +1,113 @@
+.phase-one-actions {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.phase-one-actions legend {
+  margin-bottom: 18px;
+  padding: 0;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+}
+.confirmation-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-input);
+  cursor: pointer;
+}
+.confirmation-row input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.confirmation-row:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.confirmation-copy {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.confirmation-copy strong {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+.confirmation-state {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 400;
+}
+.confirmation-toggle {
+  display: grid;
+  place-items: center;
+  min-width: 86px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.confirmation-row input:checked ~ .confirmation-toggle {
+  border-color: var(--line-strong);
+  background: transparent;
+  color: var(--text-secondary);
+}
+.confirmation-row input:checked ~ .confirmation-copy .confirmation-state {
+  color: var(--accent-hover);
+}
+.confirmation-row input:disabled ~ .confirmation-toggle {
+  opacity: 0.45;
+  cursor: default;
+}
+.confirmation-references {
+  display: grid;
+  gap: 6px;
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 7px;
+  color: var(--text-secondary);
+}
+.confirmation-references p,
+.confirmation-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.65;
+}
+.confirmation-hint {
+  margin-top: 12px;
+  color: var(--text-muted);
+}
+@container note-editor (max-width: 480px) {
+  .confirmation-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .confirmation-toggle {
+    justify-self: stretch;
+  }
+}

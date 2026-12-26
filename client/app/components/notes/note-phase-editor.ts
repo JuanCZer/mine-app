@@ -44,13 +44,20 @@ import {
   SurveillanceMethod,
 } from '../../core/models/note-workflow.model';
 import { CatalogsService } from '../../core/services/catalogs.service';
+import { AuthService } from '../../core/services/auth.service';
 import { EvidencePanel } from '../detection/evidence-panel';
+import { ReferenceReview } from './reference-review';
+import { phaseOnePendingSections, PhaseOneSectionId } from './phase-one-requirements';
 
 @Component({
   selector: 'app-note-phase-editor',
-  imports: [ReactiveFormsModule, EvidencePanel],
+  imports: [ReactiveFormsModule, EvidencePanel, ReferenceReview],
   templateUrl: './note-phase-editor.html',
-  styleUrl: './note-phase-editor.less',
+  styleUrls: [
+    './note-phase-editor.less',
+    './note-phase-confirmations.less',
+    './note-phase-validation.less',
+  ],
 })
 export class NotePhaseEditor {
   readonly i18n = inject(I18nService);
@@ -58,8 +65,10 @@ export class NotePhaseEditor {
     return this.i18n.dictionary();
   }
   private readonly catalogsService = inject(CatalogsService);
+  private readonly auth = inject(AuthService);
   readonly note = input.required<Note>();
   readonly phase = input.required<NotePhase>();
+  readonly active = input(true);
   readonly editable = input(false);
   readonly validationBlockedReason = input('');
   readonly busy = input(false);
@@ -83,6 +92,21 @@ export class NotePhaseEditor {
   readonly issues = computed(() =>
     notePhaseIssues(this.note(), this.phase().stage, this.draft(), this.dictionary.workflow),
   );
+  readonly pendingSections = computed(() => {
+    if (this.phase().stage !== 'indications') return [];
+    const dictionary = this.dictionary.workflow;
+    const titles: Record<PhaseOneSectionId, string> = {
+      '1.1': dictionary.notes.identityHeading,
+      '1.2': dictionary.presentation.records,
+      '1.3': dictionary.presentation.details,
+      '1.4': dictionary.evidence.heading,
+      '1.5': dictionary.indications.result,
+    };
+    return phaseOnePendingSections(this.note(), this.draft()).map((id) => ({
+      id,
+      title: titles[id],
+    }));
+  });
   readonly validationLabel = computed(() =>
     this.phase().stage === 'mitigation'
       ? this.dictionary.workflow.editor.validateClose
@@ -94,6 +118,9 @@ export class NotePhaseEditor {
   readonly catalogsLoading = signal(true);
   readonly catalogsError = this.i18n.message();
   private catalogRequest = 0;
+  private readonly catalogContext = computed(
+    () => `${this.resetToken()}:${this.contextKey() ?? this.note().id}:${this.phase().stage}`,
+  );
   readonly stageKeys = computed<readonly CatalogKey[]>(() => {
     const common: CatalogKey[] = ['sensors'];
     switch (this.phase().stage) {
@@ -332,9 +359,10 @@ export class NotePhaseEditor {
       this.evidencePanel?.reset();
     });
     effect(() => {
-      const stage = this.phase().stage;
-      this.stageKeys();
-      void this.loadCatalogs(stage);
+      if (!this.active()) return;
+      this.catalogContext();
+      // Editors stay mounted to retain drafts. Refresh on entry, independently of form or locale changes.
+      untracked(() => void this.loadCatalogs(this.phase().stage, true));
     });
     effect(() => {
       if (this.editable() && !this.busy()) this.form.enable({ emitEvent: false });
@@ -342,9 +370,20 @@ export class NotePhaseEditor {
     });
   }
   addEvidence(input: Pick<Evidence, 'sensor' | 'reference' | 'summary'>) {
+    const user = this.auth.user();
     this.draft.update((data) => ({
       ...data,
-      evidence: [...data.evidence, { ...input, id: crypto.randomUUID() }],
+      evidence: [
+        ...data.evidence,
+        {
+          ...input,
+          id: crypto.randomUUID(),
+          recordedAt: new Date().toISOString(),
+          recordedBy: user
+            ? { userId: user.id, displayName: user.displayName || user.username }
+            : null,
+        },
+      ],
     }));
     this.reviewDirty.set(true);
     this.evidencePanel?.reset();

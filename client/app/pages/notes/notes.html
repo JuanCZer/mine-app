@@ -15,59 +15,6 @@
   <p class="message" role="status">{{ message() }}</p>
 }
 <section class="board">
-  <aside class="notes-list">
-    <label class="search"
-      ><input
-        #query
-        type="search"
-        [attr.aria-label]="dictionary.workflow.notes.searchLabel"
-        [placeholder]="dictionary.workflow.notes.searchPlaceholder"
-        (input)="search.set(query.value)"
-    /></label>
-    <div class="list-heading">
-      <strong>{{
-        i18n.format(
-          filtered().length === 1
-            ? dictionary.workflow.notes.countOne
-            : dictionary.workflow.notes.countMany,
-          { count: i18n.number(filtered().length) }
-        )
-      }}</strong
-      ><button type="button" [disabled]="busy()" (click)="load()">
-        {{ dictionary.workflow.notes.reload }}
-      </button>
-    </div>
-    <div class="items">
-      @if (loading()) {
-        <p class="empty" role="status">{{ dictionary.workflow.notes.loading }}</p>
-      }
-      @for (note of filtered(); track note.id) {
-        <article [class.active]="selected()?.id === note.id">
-          <button type="button" class="select-note" [disabled]="busy()" (click)="edit(note)">
-            <strong>{{ note.title || dictionary.workflow.notes.untitled }}</strong
-            ><span>{{ note.content }}</span
-            ><b>{{ noteProgress(note) }}</b
-            ><time>{{ i18n.date(note.updatedAt) }}</time>
-          </button>
-          <button
-            class="remove"
-            type="button"
-            [disabled]="busy()"
-            [attr.aria-label]="i18n.format(dictionary.workflow.notes.remove, { name: note.title })"
-            (click)="remove(note)"
-          >
-            ×
-          </button>
-        </article>
-      } @empty {
-        @if (!loading()) {
-          <p class="empty">
-            {{ search() ? dictionary.workflow.notes.noMatches : dictionary.workflow.notes.empty }}
-          </p>
-        }
-      }
-    </div>
-  </aside>
   <div class="editor">
     <app-note-workflow
       [note]="selected() ?? draftNote()"
@@ -81,17 +28,18 @@
       (busyChange)="workflowBusy.set($event)"
     >
       <section noteGeneral class="identity">
+        <span class="section-number" aria-hidden="true">1.1</span>
         <h4>{{ dictionary.workflow.notes.identityHeading }}</h4>
         <p>{{ dictionary.workflow.notes.identityIntro }}</p>
         <form [formGroup]="form" (ngSubmit)="save()">
-          <label
-            >{{ dictionary.workflow.notes.titleLabel
-            }}<input
-              formControlName="title"
-              maxlength="120"
-              [placeholder]="dictionary.workflow.notes.titlePlaceholder"
-          /></label>
-          <div class="coordinates">
+          <div class="identity-row">
+            <label
+              >{{ dictionary.workflow.notes.titleLabel
+              }}<input
+                formControlName="title"
+                maxlength="120"
+                [placeholder]="dictionary.workflow.notes.titlePlaceholder"
+            /></label>
             <label class="state"
               >{{ dictionary.workflow.notes.stateLabel
               }}<input
@@ -99,26 +47,53 @@
                 maxlength="100"
                 [placeholder]="dictionary.workflow.notes.statePlaceholder"
             /></label>
-            <label
-              >{{ dictionary.workflow.notes.latitude
-              }}<input
-                type="number"
-                formControlName="altitude"
-                min="-90"
-                max="90"
-                step="any"
-                [placeholder]="dictionary.workflow.notes.latitudePlaceholder"
-            /></label>
-            <label
-              >{{ dictionary.workflow.notes.longitude
-              }}<input
-                type="number"
-                formControlName="longitude"
-                min="-180"
-                max="180"
-                step="any"
-                [placeholder]="dictionary.workflow.notes.longitudePlaceholder"
-            /></label>
+            <div class="pending-reference">
+              <strong>{{ dictionary.workflow.notes.identityReference.detection }}</strong>
+              <span>{{ dictionary.workflow.notes.identityReference.pending }}</span>
+              <small>{{ dictionary.workflow.notes.identityReference.detectionHint }}</small>
+            </div>
+          </div>
+          <div class="location-row">
+            <div>
+              <div class="pending-reference">
+                <strong>{{ dictionary.workflow.notes.identityReference.mgrs }}</strong>
+                <span>{{ dictionary.workflow.notes.identityReference.pending }}</span>
+                <small>{{ dictionary.workflow.notes.identityReference.mgrsHint }}</small>
+              </div>
+              <div class="coordinates">
+                <label
+                  >{{ dictionary.workflow.notes.latitude
+                  }}<input
+                    type="number"
+                    formControlName="altitude"
+                    min="-90"
+                    max="90"
+                    step="any"
+                    [placeholder]="dictionary.workflow.notes.latitudePlaceholder"
+                /></label>
+                <label
+                  >{{ dictionary.workflow.notes.longitude
+                  }}<input
+                    type="number"
+                    formControlName="longitude"
+                    min="-180"
+                    max="180"
+                    step="any"
+                    [placeholder]="dictionary.workflow.notes.longitudePlaceholder"
+                /></label>
+              </div>
+            </div>
+            <aside
+              class="identity-review"
+              [attr.aria-label]="dictionary.workflow.notes.identityReference.heading"
+            >
+              <strong>{{ dictionary.workflow.notes.identityReference.heading }}</strong>
+              <p>{{ dictionary.workflow.notes.identityReference.hint }}</p>
+              <ul>
+                <li>{{ dictionary.workflow.notes.identityReference.identifier }}</li>
+                <li>{{ dictionary.workflow.notes.identityReference.area }}</li>
+              </ul>
+            </aside>
           </div>
           <label
             >{{ dictionary.workflow.notes.content

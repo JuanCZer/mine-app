@@ -1,0 +1,54 @@
+.validation {
+  position: sticky;
+  top: 20px;
+}
+.validation p,
+.validation li {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.validation ul {
+  padding-left: 18px;
+}
+.validation .notice,
+.pending-count {
+  color: var(--warning);
+}
+.pending-count {
+  display: block;
+  font-size: 13px;
+  margin: 14px 0;
+}
+.validation .pending-sections {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0;
+  list-style: none;
+  border-block: 1px solid var(--line);
+}
+.pending-sections li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.pending-section-number {
+  flex: 0 0 auto;
+  color: var(--warning);
+  font-weight: 700;
+}
+.requirements-list {
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.requirements-list summary {
+  padding: 14px 0;
+  color: var(--accent-hover);
+  font-size: 12px;
+  cursor: pointer;
+}
+.requirements-list summary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}

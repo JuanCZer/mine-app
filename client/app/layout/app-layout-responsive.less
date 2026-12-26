@@ -170,6 +170,7 @@
 
 @media (max-width: 580px) {
   header { flex-wrap: wrap; }
-  .session { margin-left: auto; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .session { flex-basis: 100%; margin-left: 0; gap: 8px; flex-wrap: wrap; justify-content: space-between; }
+  .session-user-button strong, .session-user-button span { max-width: min(190px, 45vw); }
   .language-selector button { min-height: 40px; }
 }

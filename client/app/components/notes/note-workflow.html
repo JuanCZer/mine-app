@@ -8,7 +8,6 @@
       i18n.format(dictionary.workflow.panel.completed, { count: i18n.number(completed()) })
     }}</strong>
   </div>
-  <p class="intro">{{ dictionary.workflow.panel.intro }}</p>
   <ol class="progress-track" [attr.aria-label]="dictionary.workflow.panel.sequenceLabel">
     @for (layer of layers; track layer.id; let index = $index) {
       <li
@@ -22,7 +21,6 @@
           [attr.aria-current]="note() && selected() === layer.id ? 'step' : null"
           (click)="select(layer.id)"
         >
-          <span class="number">{{ isValidated(layer.id) ? '✓' : index + 1 }}</span>
           <span class="phase-copy"
             ><small>{{ i18n.format(dictionary.workflow.panel.phase, { phase: index + 1 }) }}</small
             ><b>{{ layer.title }}</b
@@ -32,10 +30,6 @@
       </li>
     }
   </ol>
-  <p class="sequence">{{ dictionary.workflow.panel.sequence }}</p>
-  @if (isNew()) {
-    <p class="sequence" role="status">{{ dictionary.workflow.panel.newHint }}</p>
-  }
   @if (error()) {
     <p class="error" role="alert">{{ error() }} {{ dictionary.workflow.panel.reloadHint }}</p>
   }
@@ -58,6 +52,7 @@
         <app-note-phase-editor
           [note]="record"
           [phase]="workflow().phases[0]"
+          [active]="selected() === 'indications'"
           [resetToken]="resetToken()"
           [contextKey]="contextKey()"
           [editable]="editable('indications')"
@@ -80,6 +75,7 @@
           <app-note-phase-editor
             [note]="record"
             [phase]="phase"
+            [active]="selected() === phase.stage"
             [resetToken]="resetToken()"
             [contextKey]="contextKey()"
             [editable]="editable(phase.stage)"

@@ -58,7 +58,7 @@ public sealed class NoteStore(IWebHostEnvironment environment, IConfiguration co
         WorkflowRules.CheckDraft(request.Data);
         await catalogs.ValidateSelectionsAsync(request.Data, stage, current.Data, cancellationToken);
         var data = request.Data with {
-            Evidence = request.Data.Evidence.ToList(),
+            Evidence = EvidenceRegistration.Apply(request.Data.Evidence, current.Data.Evidence, userId, DateTimeOffset.UtcNow),
             Indications = request.Data.Indications is null ? null : request.Data.Indications with { Signatures = request.Data.Indications.Signatures?.ToList() ?? [] },
             Surveillance = request.Data.Surveillance is null ? null : request.Data.Surveillance with {
                 RadioTechnologies = request.Data.Surveillance.RadioTechnologies?.ToList() ?? [],

@@ -192,7 +192,11 @@ public sealed class PostgresNoteRepository(
                     connection, transaction, key, code, selectedStage, token),
                 cancellationToken);
             var phaseId = loaded.PhaseIds[stage];
-            await SavePhaseDataAsync(connection, transaction, phaseId, stage, request.Data, UserGuid(userId), null, cancellationToken);
+            var data = request.Data with
+            {
+                Evidence = EvidenceRegistration.Apply(request.Data.Evidence, current.Data.Evidence, userId, DateTimeOffset.UtcNow)
+            };
+            await SavePhaseDataAsync(connection, transaction, phaseId, stage, data, UserGuid(userId), null, cancellationToken);
             var revision = await IncrementRevisionAsync(connection, transaction, loaded.InternalId, loaded.Note.Revision, null, cancellationToken);
             var number = Array.IndexOf(WorkflowRules.Stages, stage) + 1;
             await InsertEventAsync(connection, transaction, loaded.InternalId, userId, WorkflowEventMessages.Saved(number), revision, cancellationToken, request.Data.Review.Reviewer);
@@ -443,15 +447,18 @@ public sealed class PostgresNoteRepository(
     {
         var evidence = new List<PhaseEvidence>();
         await using var command = Command("""
-            SELECT client_id, sensor_code, reference, summary, recorded_at_original, recorded_at
-            FROM app.phase_evidence
-            WHERE phase_id=@phase_id ORDER BY created_at, id
+            SELECT e.client_id, e.sensor_code, e.reference, e.summary, e.recorded_at_original, e.recorded_at,
+                   e.created_by_user_id, COALESCE(NULLIF(u."DisplayName", ''), u."UserName") AS recorded_by_name
+            FROM app.phase_evidence e
+            LEFT JOIN public."AspNetUsers" u ON u."Id" = e.created_by_user_id
+            WHERE e.phase_id=@phase_id ORDER BY e.created_at, e.id
             """, connection, transaction);
         command.Parameters.AddWithValue("phase_id", phaseId);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
             evidence.Add(new PhaseEvidence(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
-                OriginalTimestamp(reader, "recorded_at_original", "recorded_at")));
+                OriginalTimestamp(reader, "recorded_at_original", "recorded_at"),
+                reader.IsDBNull(6) ? null : new EvidenceAuthor(reader.GetGuid(6).ToString(), reader.IsDBNull(7) ? null : reader.GetString(7))));
         return evidence;
     }
 
@@ -614,9 +621,10 @@ public sealed class PostgresNoteRepository(
             default: throw new WorkflowException("La fase indicada no existe.", "phase_not_found", 400);
         }
 
-        await using (var delete = Command("DELETE FROM app.phase_evidence WHERE phase_id=@phase_id", connection, transaction))
+        await using (var delete = Command("DELETE FROM app.phase_evidence WHERE phase_id=@phase_id AND NOT (client_id=ANY(@client_ids))", connection, transaction))
         {
             delete.Parameters.AddWithValue("phase_id", phaseId);
+            delete.Parameters.AddWithValue("client_ids", NpgsqlDbType.Array | NpgsqlDbType.Text, data.Evidence.Select(item => item.Id).ToArray());
             await delete.ExecuteNonQueryAsync(cancellationToken);
         }
         foreach (var item in data.Evidence)
@@ -627,6 +635,8 @@ public sealed class PostgresNoteRepository(
                      recorded_at_original, created_by_user_id)
                 VALUES (@id,@phase_id,@client_id,@sensor,@reference,@summary,@recorded_at,
                         @recorded_at_original,@actor_id)
+                ON CONFLICT (phase_id, client_id) DO UPDATE SET
+                    sensor_code=EXCLUDED.sensor_code, reference=EXCLUDED.reference, summary=EXCLUDED.summary
                 """, connection, transaction);
             evidence.Parameters.AddWithValue("id", Guid.NewGuid());
             evidence.Parameters.AddWithValue("phase_id", phaseId);

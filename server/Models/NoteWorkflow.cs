@@ -7,7 +7,9 @@ public sealed record PhaseReview(
     string Environment = "pending", string Report = "", string Techint = "",
     string Reviewer = "", string Notes = "");
 
-public sealed record PhaseEvidence(string Id, string Sensor, string Reference, string Summary, string? RecordedAt = null);
+public sealed record EvidenceAuthor(string UserId, string? DisplayName = null);
+public sealed record PhaseEvidence(string Id, string Sensor, string Reference, string Summary,
+    string? RecordedAt = null, EvidenceAuthor? RecordedBy = null);
 public sealed record PhaseOneIntake(
     string Platform = "", bool BlueUasNdaaCompliant = false, double? FlightDurationMin = null,
     double? LidarPointRate = null, double? PayloadLb = null, double? MissionSpeedMph = null,

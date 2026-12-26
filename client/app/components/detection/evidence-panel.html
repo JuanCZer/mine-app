@@ -1,0 +1,183 @@
+<section class="panel">
+  <div class="heading">
+    <div>
+      @if (sectionNumber()) {
+        <span class="section-number" aria-hidden="true">{{ sectionNumber() }}</span>
+      }
+      <h3>{{ dictionary.workflow.evidence.heading }}</h3>
+    </div>
+    @if (modalMode() && editable()) {
+      <button
+        #addEvidenceButton
+        type="button"
+        class="primary"
+        aria-haspopup="dialog"
+        [disabled]="!catalogReady() || !active()"
+        (click)="open(addEvidenceButton)"
+      >
+        {{ dictionary.workflow.evidence.openDialog }}
+      </button>
+    } @else {
+      <span>{{
+        i18n.format(
+          evidence().length === 1
+            ? dictionary.workflow.evidence.countOne
+            : dictionary.workflow.evidence.countMany,
+          { count: i18n.number(evidence().length) }
+        )
+      }}</span>
+    }
+  </div>
+  <p class="hint">{{ dictionary.workflow.evidence.hint }}</p>
+  @if (modalMode()) {
+    @if (evidence().length) {
+      <table [attr.aria-label]="dictionary.workflow.evidence.heading">
+        <thead>
+          <tr>
+            <th scope="col">{{ dictionary.workflow.evidence.source }}</th>
+            <th scope="col">{{ dictionary.workflow.evidence.reference }}</th>
+            <th scope="col">{{ dictionary.workflow.evidence.registered }}</th>
+            @if (editable() && allowRemove()) {
+              <th scope="col">
+                <span class="sr-only">{{ dictionary.workflow.evidence.actions }}</span>
+              </th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (entry of evidence(); track entry.id) {
+            <tr>
+              <td [attr.data-label]="dictionary.workflow.evidence.source">
+                <span class="sensor">{{ sensorLabel(entry.sensor) }}</span>
+              </td>
+              <td [attr.data-label]="dictionary.workflow.evidence.reference">
+                <strong>{{ entry.reference }}</strong>
+                <p class="summary">{{ entry.summary }}</p>
+              </td>
+              <td class="registration" [attr.data-label]="dictionary.workflow.evidence.registered">
+                <span>{{
+                  entry.recordedBy?.displayName ||
+                    entry.recordedBy?.userId ||
+                    dictionary.workflow.evidence.registrationUnavailable
+                }}</span>
+                @if (entry.recordedAt) {
+                  <time [attr.datetime]="entry.recordedAt">{{ i18n.date(entry.recordedAt) }}</time>
+                } @else {
+                  <small>{{ dictionary.workflow.evidence.dateUnavailable }}</small>
+                }
+              </td>
+              @if (editable() && allowRemove()) {
+                <td>
+                  <button
+                    class="remove"
+                    type="button"
+                    [attr.aria-label]="
+                      i18n.format(dictionary.workflow.evidence.remove, { name: entry.reference })
+                    "
+                    (click)="removed.emit(entry.id)"
+                  >
+                    ×
+                  </button>
+                </td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else {
+      <div class="empty">{{ dictionary.workflow.evidence.empty }}</div>
+    }
+    <dialog
+      #evidenceDialog
+      [attr.aria-label]="dictionary.workflow.evidence.dialogTitle"
+      (cancel)="$event.preventDefault(); cancel()"
+    >
+      <h3>{{ dictionary.workflow.evidence.dialogTitle }}</h3>
+      <p class="hint">{{ dictionary.workflow.evidence.dialogHint }}</p>
+      <ng-container *ngTemplateOutlet="entryForm" />
+    </dialog>
+  } @else {
+    @for (entry of evidence(); track entry.id) {
+      <article>
+        <span class="sensor">{{ sensorLabel(entry.sensor) }}</span>
+        <div>
+          <strong>{{ entry.reference }}</strong>
+          <p class="summary">{{ entry.summary }}</p>
+          @if (entry.recordedAt) {
+            <time [attr.datetime]="entry.recordedAt">{{ i18n.date(entry.recordedAt) }}</time>
+          }
+        </div>
+        @if (editable() && allowRemove()) {
+          <button
+            class="remove"
+            type="button"
+            [attr.aria-label]="
+              i18n.format(dictionary.workflow.evidence.remove, { name: entry.reference })
+            "
+            (click)="removed.emit(entry.id)"
+          >
+            ×
+          </button>
+        }
+      </article>
+    } @empty {
+      <div class="empty">{{ dictionary.workflow.evidence.empty }}</div>
+    }
+    @if (editable()) {
+      <ng-container *ngTemplateOutlet="entryForm" />
+    }
+  }
+</section>
+
+<ng-template #entryForm>
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <div class="fields">
+      <label
+        >{{ dictionary.workflow.evidence.source }}
+        <select formControlName="sensor">
+          <option value="">{{ dictionary.workflow.evidence.selectSource }}</option>
+          @for (sensor of selectableSensors(); track sensor.code) {
+            <option [value]="sensor.code" [disabled]="!sensor.active">
+              {{ optionLabel(sensor) }}
+            </option>
+          }
+        </select>
+      </label>
+      <label
+        >{{ dictionary.workflow.evidence.reference }}
+        <input
+          formControlName="reference"
+          maxlength="300"
+          [placeholder]="dictionary.workflow.evidence.referencePlaceholder"
+        />
+      </label>
+    </div>
+    <label
+      >{{ dictionary.workflow.evidence.summary }}
+      <textarea
+        formControlName="summary"
+        rows="3"
+        maxlength="2000"
+        [placeholder]="dictionary.workflow.evidence.summaryPlaceholder"
+      ></textarea>
+    </label>
+    <div class="form-actions">
+      @if (modalMode()) {
+        <button type="button" (click)="cancel()">{{ dictionary.account.cancel }}</button>
+      }
+      <button
+        type="submit"
+        class="primary"
+        [disabled]="form.invalid || !catalogReady() || !editable() || !active()"
+      >
+        {{
+          modalMode()
+            ? dictionary.workflow.evidence.accept
+            : draftMode()
+              ? dictionary.workflow.evidence.addDraft
+              : dictionary.workflow.evidence.add
+        }}
+      </button>
+    </div>
+  </form>
+</ng-template>

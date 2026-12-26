@@ -1,815 +1,967 @@
-<section class="phase-body">
-  <header>
-    <div>
-      <span>{{
-        i18n.format(dictionary.workflow.editor.phaseHeading, {
-          phase: phaseNumber(),
-          layer: definition().number,
-        })
-      }}</span>
-      <h3>{{ definition().title }}</h3>
-    </div>
-    <b>{{
-      phase().validatedAt
-        ? dictionary.workflow.editor.validatedReadOnly
-        : dictionary.workflow.editor.pendingValidation
-    }}</b>
-  </header>
-  <p class="description">{{ definition().description }}</p>
-  @if (phase().validatedAt) {
-    <p class="validated-stamp">{{ validatedStamp() }}</p>
-  }
-  @if (phase().stage === 'indications') {
-    <ng-content select="[noteGeneral]" />
-  }
-  @if (catalogsLoading()) {
-    <p class="notice" role="status">{{ dictionary.workflow.editor.catalogsLoading }}</p>
-  } @else if (catalogsError()) {
-    <p class="notice" role="alert">
-      {{ catalogsError() }}
-      <button type="button" class="secondary" (click)="loadCatalogs(phase().stage, true)">
-        {{ dictionary.workflow.editor.retry }}
-      </button>
-    </p>
-  } @else if (!catalogsReady()) {
-    <p class="notice" role="alert">{{ dictionary.workflow.editor.catalogsEmpty }}</p>
-  }
-  @if (!catalogsLoading()) {
-    <p>
-      <button type="button" class="secondary" (click)="loadCatalogs(phase().stage, true)">
-        {{ dictionary.workflow.editor.refreshCatalogs }}
-      </button>
-    </p>
-  }
-  <form [formGroup]="form" (ngSubmit)="save()">
-    @switch (phase().stage) {
-      @case ('indications') {
-        <aside class="document-context">
-          <strong>{{ dictionary.workflow.indications.contextTitle }}</strong>
-          <p>{{ dictionary.workflow.indications.contextDescription }}</p>
-          <ul class="capability-grid">
-            <li>{{ dictionary.workflow.indications.blueUas }}</li>
-            <li>{{ dictionary.workflow.indications.flightCapability }}</li>
-            <li>{{ dictionary.workflow.indications.lidarCapability }}</li>
-            <li>{{ dictionary.workflow.indications.sensorCapability }}</li>
-            <li>{{ dictionary.workflow.indications.payloadCapability }}</li>
-            <li>{{ dictionary.workflow.indications.speedCapability }}</li>
-            <li>{{ dictionary.workflow.indications.windCapability }}</li>
-          </ul>
-        </aside>
-        <div class="row">
-          <label
-            >{{ dictionary.workflow.indications.baseline
-            }}<input
-              formControlName="baseline"
-              maxlength="500"
-              [placeholder]="dictionary.workflow.indications.baselinePlaceholder"
-          /></label>
-          <label
-            >{{ dictionary.workflow.indications.comparison
-            }}<input
-              formControlName="comparison"
-              maxlength="500"
-              [placeholder]="dictionary.workflow.indications.comparisonPlaceholder"
-          /></label>
-        </div>
-        <div class="row">
-          <label
-            >{{ dictionary.workflow.indications.platform
-            }}<select formControlName="indicationPlatform">
-              <option value="">{{ dictionary.workflow.indications.selectPlatform }}</option>
-              @for (
-                option of options('platforms', form.controls.indicationPlatform.value);
-                track option.code
-              ) {
-                <option [value]="option.code" [disabled]="!option.active">
-                  {{ optionLabel(option) }}
-                </option>
-              }
-            </select></label
-          >
-          <label class="check inline"
-            ><input type="checkbox" formControlName="blueUasNdaaCompliant" /><span>{{
-              dictionary.workflow.indications.compliance
-            }}</span></label
-          >
-        </div>
-        <div class="row">
-          <label
-            >{{ dictionary.workflow.indications.flightDuration
-            }}<input
-              type="number"
-              min="0.1"
-              max="43"
-              step="0.1"
-              formControlName="flightDurationMin"
-              [placeholder]="dictionary.workflow.indications.upTo43"
-          /></label>
-          <label
-            >{{ dictionary.workflow.indications.lidarPointRate
-            }}<input
-              type="number"
-              min="640000"
-              step="1"
-              formControlName="lidarPointRate"
-              [placeholder]="dictionary.workflow.indications.atLeast640000"
-          /></label>
-        </div>
-        <div class="row three">
-          <label
-            >{{ dictionary.workflow.indications.payload
-            }}<input
-              type="number"
-              min="0.1"
-              max="19.1"
-              step="0.1"
-              formControlName="payloadLb"
-              [placeholder]="dictionary.workflow.indications.upTo19"
-          /></label>
-          <label
-            >{{ dictionary.workflow.indications.speed
-            }}<input
-              type="number"
-              min="0.1"
-              max="56"
-              step="0.1"
-              formControlName="missionSpeedMph"
-              [placeholder]="dictionary.workflow.indications.upTo56"
-          /></label>
-          <label
-            >{{ dictionary.workflow.indications.wind
-            }}<input
-              type="number"
-              min="0"
-              max="23"
-              step="0.1"
-              formControlName="windKnots"
-              [placeholder]="dictionary.workflow.indications.upTo23"
-          /></label>
-        </div>
-        <label
-          >{{ dictionary.workflow.indications.terrainModel
-          }}<input
-            formControlName="terrainModelReference"
-            maxlength="500"
-            [placeholder]="dictionary.workflow.indications.terrainModelPlaceholder"
-        /></label>
-        <div class="row">
-          <label
-            >{{ dictionary.workflow.indications.observedAt
-            }}<input type="datetime-local" formControlName="observedAt"
-          /></label>
-          <label
-            >{{ dictionary.workflow.indications.source
-            }}<select formControlName="collectionSource">
-              <option value="">{{ dictionary.workflow.indications.selectSource }}</option>
-              @for (
-                option of options('indicationSources', form.controls.collectionSource.value);
-                track option.code
-              ) {
-                <option [value]="option.code" [disabled]="!option.active">
-                  {{ optionLabel(option) }}
-                </option>
-              }
-            </select></label
-          >
-        </div>
-        <div class="row">
-          <label
-            >{{ dictionary.workflow.indications.soil
-            }}<select formControlName="soil">
-              <option value="">{{ dictionary.workflow.indications.selectSoil }}</option>
-              @for (option of options('soils', form.controls.soil.value); track option.code) {
-                <option [value]="option.code" [disabled]="!option.active">
-                  {{ optionLabel(option) }}
-                </option>
-              }
-            </select></label
-          >
-          <label
-            >{{ dictionary.workflow.indications.season
-            }}<select formControlName="season">
-              <option value="">{{ dictionary.workflow.indications.selectSeason }}</option>
-              @for (option of options('seasons', form.controls.season.value); track option.code) {
-                <option [value]="option.code" [disabled]="!option.active">
-                  {{ optionLabel(option) }}
-                </option>
-              }
-            </select></label
-          >
-        </div>
-        <label
-          >{{ dictionary.workflow.indications.terrainNotes
-          }}<textarea
-            formControlName="terrainNotes"
-            rows="3"
-            maxlength="2000"
-            [placeholder]="dictionary.workflow.indications.terrainNotesPlaceholder"
-          ></textarea>
-        </label>
-        <div class="row">
-          <label
-            >{{ dictionary.workflow.indications.surfaceVariation
-            }}<input
-              type="number"
-              min="0.001"
-              step="0.001"
-              formControlName="surfaceVariationMm"
-              [placeholder]="dictionary.workflow.indications.surfaceVariationPlaceholder"
-          /></label>
-          <label class="check inline"
-            ><input type="checkbox" formControlName="differentialAnalysisCompleted" /><span>{{
-              dictionary.workflow.indications.differentialAnalysis
-            }}</span></label
-          >
-        </div>
-        <fieldset class="choice-pair phase-one-actions">
-          <legend>{{ dictionary.workflow.indications.result }}</legend>
-          <label class="check"
-            ><input type="checkbox" formControlName="actionableAlertGenerated" /><span>{{
-              dictionary.workflow.indications.alertGenerated
-            }}</span></label
-          >
-          <label class="check"
-            ><input type="checkbox" formControlName="personnelNotExposed" /><span>{{
-              dictionary.workflow.indications.personnelNotExposed
-            }}</span></label
-          >
-          <label class="check"
-            ><input type="checkbox" formControlName="coordinateTransferredToVeles" /><span>{{
-              dictionary.workflow.indications.coordinateTransferred
-            }}</span></label
-          >
-        </fieldset>
-        <fieldset class="choices">
-          <legend>{{ dictionary.workflow.indications.signatures }}</legend>
-          <p>{{ dictionary.workflow.indications.signaturesHint }}</p>
-          @for (
-            signature of options('indicationSignatures', form.controls.signatures.value);
-            track signature.code
-          ) {
-            <label class="check"
-              ><input
-                #signatureCheck
-                type="checkbox"
-                [disabled]="!signature.active"
-                [checked]="form.controls.signatures.value.includes(signature.code)"
-                (change)="toggleSignature(signature.code, signatureCheck.checked)"
-              /><span>{{ optionLabel(signature) }}</span></label
-            >
-          }
-        </fieldset>
-        @if (form.controls.signatures.value.includes('surface-removal')) {
-          <label class="depth"
-            >{{ dictionary.workflow.indications.depressionDepth
-            }}<input
-              type="number"
-              min="5"
-              max="15"
-              step="0.1"
-              formControlName="depressionDepthCm"
-              [placeholder]="dictionary.workflow.indications.depressionPlaceholder"
-            /><small>{{ dictionary.workflow.indications.depressionHint }}</small></label
-          >
-        }
-        <label
-          >{{ dictionary.workflow.indications.alternativeCauses
-          }}<textarea
-            formControlName="alternativeCauses"
-            rows="3"
-            maxlength="2000"
-            [placeholder]="dictionary.workflow.indications.alternativeCausesPlaceholder"
-          ></textarea>
-        </label>
-        <p class="hint">{{ dictionary.workflow.indications.evidenceHint }}</p>
+<div
+  class="phase-layout"
+  [class.phase-one]="phase().stage === 'indications'"
+  [class.readonly]="!editable()"
+>
+  <div class="phase-main">
+    <section class="phase-body">
+      @if (phase().validatedAt) {
+        <p class="validated-stamp">{{ validatedStamp() }}</p>
       }
-      @case ('reconnaissance') {
-        <aside class="document-context">
-          <strong>{{ dictionary.workflow.reconnaissance.contextTitle }}</strong>
-          <p>{{ dictionary.workflow.reconnaissance.contextDescription }}</p>
-          <ul class="capability-grid">
-            <li>{{ dictionary.workflow.reconnaissance.platformCapability }}</li>
-            <li>{{ dictionary.workflow.reconnaissance.rgbCapability }}</li>
-            <li>{{ dictionary.workflow.reconnaissance.irCapability }}</li>
-            <li>{{ dictionary.workflow.reconnaissance.magnetometerCapability }}</li>
-            <li>{{ dictionary.workflow.reconnaissance.gprCapability }}</li>
-            <li>{{ dictionary.workflow.reconnaissance.rtkCapability }}</li>
-            <li>{{ dictionary.workflow.reconnaissance.localizationCapability }}</li>
-            <li>{{ dictionary.workflow.reconnaissance.coverageCapability }}</li>
-            <li>{{ dictionary.workflow.reconnaissance.flightCapability }}</li>
-            <li>{{ dictionary.workflow.reconnaissance.payloadCapability }}</li>
-            <li>{{ dictionary.workflow.reconnaissance.speedCapability }}</li>
-            <li>{{ dictionary.workflow.reconnaissance.rgbImagesCapability }}</li>
-            <li>{{ dictionary.workflow.reconnaissance.irImagesCapability }}</li>
-            <li>{{ dictionary.workflow.reconnaissance.magneticSignaturesCapability }}</li>
-            <li>{{ dictionary.workflow.reconnaissance.aiCatalogCapability }}</li>
-          </ul>
-        </aside>
-        <div class="row">
-          <label
-            >{{ dictionary.workflow.reconnaissance.magneticReading
-            }}<input
-              type="number"
-              min="10"
-              step="0.1"
-              formControlName="magneticReadingNt"
-              [placeholder]="dictionary.workflow.reconnaissance.magneticPlaceholder"
-          /></label>
-          <label
-            >{{ dictionary.workflow.reconnaissance.gprDepth
-            }}<input
-              type="number"
-              min="0.1"
-              max="30"
-              step="0.1"
-              formControlName="gprDepthCm"
-              [placeholder]="dictionary.workflow.reconnaissance.upTo30"
-          /></label>
-        </div>
-        <div class="row">
-          <label
-            >{{ dictionary.workflow.reconnaissance.rtkAccuracy
-            }}<input
-              type="number"
-              min="1"
-              max="3"
-              step="0.1"
-              formControlName="rtkAccuracyCm"
-              [placeholder]="dictionary.workflow.reconnaissance.rtkPlaceholder"
-          /></label>
-          <label
-            >{{ dictionary.workflow.reconnaissance.localizationAccuracy
-            }}<input
-              type="number"
-              min="0.1"
-              max="5"
-              step="0.1"
-              formControlName="localizationAccuracyCm"
-              [placeholder]="dictionary.workflow.reconnaissance.upTo5"
-          /></label>
-        </div>
-        <div class="row">
-          <label
-            >{{ dictionary.workflow.reconnaissance.probability
-            }}<select formControlName="probability">
-              <option value="">{{ dictionary.workflow.reconnaissance.unclassified }}</option>
-              @for (
-                option of options('riskLevels', form.controls.probability.value);
-                track option.code
-              ) {
-                <option [value]="option.code" [disabled]="!option.active">
-                  {{ optionLabel(option) }}
-                </option>
-              }
-            </select></label
-          >
-          <label
-            >{{ dictionary.workflow.reconnaissance.priority
-            }}<select formControlName="priority">
-              <option value="">{{ dictionary.workflow.reconnaissance.unclassified }}</option>
-              @for (
-                option of options('riskLevels', form.controls.priority.value);
-                track option.code
-              ) {
-                <option [value]="option.code" [disabled]="!option.active">
-                  {{ optionLabel(option) }}
-                </option>
-              }
-            </select></label
-          >
-        </div>
-        <label
-          >{{ dictionary.workflow.reconnaissance.georeferencedPoint
-          }}<input
-            formControlName="georeferencedPointReference"
-            maxlength="500"
-            [placeholder]="dictionary.workflow.reconnaissance.georeferencedPointPlaceholder"
-        /></label>
-        <label
-          >{{ dictionary.workflow.reconnaissance.riskMap
-          }}<input
-            formControlName="riskMapReference"
-            maxlength="500"
-            [placeholder]="dictionary.workflow.reconnaissance.riskMapPlaceholder"
-        /></label>
-        <label
-          >{{ dictionary.workflow.reconnaissance.aiClassification
-          }}<input
-            formControlName="aiClassificationReference"
-            maxlength="500"
-            [placeholder]="dictionary.workflow.reconnaissance.aiClassificationPlaceholder"
-        /></label>
-        <label class="check single"
-          ><input type="checkbox" formControlName="fusionCompleted" /><span>{{
-            dictionary.workflow.reconnaissance.fusionCompleted
-          }}</span></label
-        >
-        <label
-          >{{ dictionary.workflow.reconnaissance.finding
-          }}<select formControlName="finding">
-            @for (option of options('findings', form.controls.finding.value); track option.code) {
-              <option [value]="option.code" [disabled]="!option.active">
-                {{ optionLabel(option) }}
-              </option>
-            }
-          </select></label
-        >
-        <p class="hint">{{ dictionary.workflow.reconnaissance.evidenceHint }}</p>
+      @if (phase().stage === 'indications') {
+        <ng-content select="[noteGeneral]" />
       }
-      @case ('surveillance') {
-        <aside class="document-context">
-          <strong>{{ dictionary.workflow.surveillance.contextTitle }}</strong>
-          <p>{{ dictionary.workflow.surveillance.contextDescription }}</p>
-          <ul class="capability-grid">
-            <li>{{ dictionary.workflow.surveillance.captureCapability }}</li>
-            <li>{{ dictionary.workflow.surveillance.eoIrCapability }}</li>
-            <li>{{ dictionary.workflow.surveillance.directionFindingCapability }}</li>
-            <li>{{ dictionary.workflow.surveillance.mappingCapability }}</li>
-            <li>{{ dictionary.workflow.surveillance.radioCapability }}</li>
-            <li>{{ dictionary.workflow.surveillance.deploymentCapability }}</li>
-          </ul>
-        </aside>
-        <div class="row">
-          <label
-            >{{ dictionary.workflow.surveillance.startedAt
-            }}<input type="datetime-local" formControlName="observationStartedAt"
-          /></label>
-          <label
-            >{{ dictionary.workflow.surveillance.endedAt
-            }}<input type="datetime-local" formControlName="observationEndedAt"
-          /></label>
-        </div>
-        <fieldset class="choices compact">
-          <legend>{{ dictionary.workflow.surveillance.technologies }}</legend>
-          @for (
-            technology of options('radioTechnologies', form.controls.radioTechnologies.value);
-            track technology.code
-          ) {
-            <label class="check"
-              ><input
-                #technologyCheck
-                type="checkbox"
-                [disabled]="!technology.active"
-                [checked]="form.controls.radioTechnologies.value.includes(technology.code)"
-                (change)="toggleRadioTechnology(technology.code, technologyCheck.checked)"
-              /><span>{{ optionLabel(technology) }}</span></label
-            >
+      @if (catalogsLoading()) {
+        <p class="notice" role="status">{{ dictionary.workflow.editor.catalogsLoading }}</p>
+      } @else if (catalogsError()) {
+        <p class="notice" role="alert">
+          {{ catalogsError() }}
+          <button type="button" class="secondary" (click)="loadCatalogs(phase().stage, true)">
+            {{ dictionary.workflow.editor.retry }}
+          </button>
+        </p>
+      } @else if (!catalogsReady()) {
+        <p class="notice" role="alert">{{ dictionary.workflow.editor.catalogsEmpty }}</p>
+      }
+      <form [formGroup]="form" (ngSubmit)="save()">
+        @switch (phase().stage) {
+          @case ('indications') {
+            <section class="section-card">
+              <span class="section-number" aria-hidden="true">1.2</span>
+              <h4>{{ dictionary.workflow.presentation.records }}</h4>
+              <div class="row survey-pair">
+                <fieldset class="document-context survey-panel">
+                  <legend>
+                    {{ dictionary.workflow.indications.surveyReference.baselineHeading }}
+                  </legend>
+                  <label
+                    >{{ dictionary.workflow.indications.baseline
+                    }}<input
+                      formControlName="baseline"
+                      maxlength="500"
+                      [placeholder]="dictionary.workflow.indications.baselinePlaceholder"
+                  /></label>
+                  <div class="row">
+                    <div class="document-context pending-field">
+                      <strong>{{
+                        dictionary.workflow.indications.surveyReference.baselineDate
+                      }}</strong>
+                      <span>{{ dictionary.workflow.indications.surveyReference.pending }}</span>
+                      <small>{{
+                        dictionary.workflow.indications.surveyReference.noIndependentValue
+                      }}</small>
+                    </div>
+                    <div class="document-context pending-field">
+                      <strong>{{
+                        dictionary.workflow.indications.surveyReference.baselineSource
+                      }}</strong>
+                      <span>{{ dictionary.workflow.indications.surveyReference.pending }}</span>
+                      <small>{{
+                        dictionary.workflow.indications.surveyReference.noIndependentValue
+                      }}</small>
+                    </div>
+                  </div>
+                </fieldset>
+                <fieldset class="document-context survey-panel">
+                  <legend>
+                    {{ dictionary.workflow.indications.surveyReference.comparisonHeading }}
+                  </legend>
+                  <label
+                    >{{ dictionary.workflow.indications.comparison
+                    }}<input
+                      formControlName="comparison"
+                      maxlength="500"
+                      [placeholder]="dictionary.workflow.indications.comparisonPlaceholder"
+                  /></label>
+                  <div class="row">
+                    <label
+                      >{{ dictionary.workflow.indications.observedAt
+                      }}<input type="datetime-local" formControlName="observedAt"
+                    /></label>
+                    <label
+                      >{{ dictionary.workflow.indications.source
+                      }}<select formControlName="collectionSource">
+                        <option value="">{{ dictionary.workflow.indications.selectSource }}</option>
+                        @for (
+                          option of options(
+                            'indicationSources',
+                            form.controls.collectionSource.value
+                          );
+                          track option.code
+                        ) {
+                          <option [value]="option.code" [disabled]="!option.active">
+                            {{ optionLabel(option) }}
+                          </option>
+                        }
+                      </select></label
+                    >
+                  </div>
+                </fieldset>
+              </div>
+              <div class="row">
+                <label
+                  >{{ dictionary.workflow.indications.platform
+                  }}<select formControlName="indicationPlatform">
+                    <option value="">{{ dictionary.workflow.indications.selectPlatform }}</option>
+                    @for (
+                      option of options('platforms', form.controls.indicationPlatform.value);
+                      track option.code
+                    ) {
+                      <option [value]="option.code" [disabled]="!option.active">
+                        {{ optionLabel(option) }}
+                      </option>
+                    }
+                  </select></label
+                >
+                <div class="document-context pending-field">
+                  <strong>{{
+                    dictionary.workflow.indications.surveyReference.pilotOperator
+                  }}</strong>
+                  <span>{{ dictionary.workflow.indications.surveyReference.pending }}</span>
+                  <small>{{ dictionary.workflow.indications.surveyReference.noLinkedValue }}</small>
+                </div>
+              </div>
+              <div class="row three">
+                <div class="document-context pending-field">
+                  <strong>{{ dictionary.workflow.indications.surveyReference.agl }}</strong>
+                  <span>{{ dictionary.workflow.indications.surveyReference.pending }}</span>
+                  <small>{{ dictionary.workflow.indications.surveyReference.noLinkedValue }}</small>
+                </div>
+                <div class="document-context pending-field">
+                  <strong>{{ dictionary.workflow.indications.surveyReference.density }}</strong>
+                  <span>{{ dictionary.workflow.indications.surveyReference.pending }}</span>
+                  <small>{{ dictionary.workflow.indications.surveyReference.densityHint }}</small>
+                </div>
+                <div>
+                  <label
+                    >{{ dictionary.workflow.indications.wind
+                    }}<input
+                      type="number"
+                      min="0"
+                      max="23"
+                      step="0.1"
+                      formControlName="windKnots"
+                      [placeholder]="dictionary.workflow.indications.upTo23"
+                  /></label>
+                  <p class="unit-note">
+                    {{ dictionary.workflow.indications.surveyReference.windHint }}
+                  </p>
+                </div>
+              </div>
+              <label
+                >{{ dictionary.workflow.indications.terrainModel
+                }}<input
+                  formControlName="terrainModelReference"
+                  maxlength="500"
+                  [placeholder]="dictionary.workflow.indications.terrainModelPlaceholder"
+              /></label>
+              <p class="hint">{{ dictionary.workflow.indications.surveyReference.pendingHint }}</p>
+              <h5 class="existing-data-heading">
+                {{ dictionary.workflow.indications.surveyReference.existingData }}
+              </h5>
+              <label class="check inline"
+                ><input type="checkbox" formControlName="blueUasNdaaCompliant" /><span>{{
+                  dictionary.workflow.indications.compliance
+                }}</span></label
+              >
+              <div class="row">
+                <label
+                  >{{ dictionary.workflow.indications.flightDuration
+                  }}<input
+                    type="number"
+                    min="0.1"
+                    max="43"
+                    step="0.1"
+                    formControlName="flightDurationMin"
+                    [placeholder]="dictionary.workflow.indications.upTo43"
+                /></label>
+                <label
+                  >{{ dictionary.workflow.indications.lidarPointRate
+                  }}<input
+                    type="number"
+                    min="640000"
+                    step="1"
+                    formControlName="lidarPointRate"
+                    [placeholder]="dictionary.workflow.indications.atLeast640000"
+                /></label>
+              </div>
+              <div class="row">
+                <label
+                  >{{ dictionary.workflow.indications.payload
+                  }}<input
+                    type="number"
+                    min="0.1"
+                    max="19.1"
+                    step="0.1"
+                    formControlName="payloadLb"
+                    [placeholder]="dictionary.workflow.indications.upTo19"
+                /></label>
+                <label
+                  >{{ dictionary.workflow.indications.speed
+                  }}<input
+                    type="number"
+                    min="0.1"
+                    max="56"
+                    step="0.1"
+                    formControlName="missionSpeedMph"
+                    [placeholder]="dictionary.workflow.indications.upTo56"
+                /></label>
+              </div>
+              <aside class="document-context">
+                <strong>{{ dictionary.workflow.indications.contextTitle }}</strong>
+                <p>{{ dictionary.workflow.indications.contextDescription }}</p>
+                <ul class="capability-grid">
+                  <li>{{ dictionary.workflow.indications.blueUas }}</li>
+                  <li>{{ dictionary.workflow.indications.flightCapability }}</li>
+                  <li>{{ dictionary.workflow.indications.lidarCapability }}</li>
+                  <li>{{ dictionary.workflow.indications.sensorCapability }}</li>
+                  <li>{{ dictionary.workflow.indications.payloadCapability }}</li>
+                  <li>{{ dictionary.workflow.indications.speedCapability }}</li>
+                  <li>{{ dictionary.workflow.indications.windCapability }}</li>
+                </ul>
+              </aside>
+            </section>
+            <section class="section-card">
+              <span class="section-number" aria-hidden="true">1.3</span>
+              <h4>{{ dictionary.workflow.presentation.details }}</h4>
+              <div class="row">
+                <label
+                  >{{ dictionary.workflow.indications.soil
+                  }}<select formControlName="soil">
+                    <option value="">{{ dictionary.workflow.indications.selectSoil }}</option>
+                    @for (option of options('soils', form.controls.soil.value); track option.code) {
+                      <option [value]="option.code" [disabled]="!option.active">
+                        {{ optionLabel(option) }}
+                      </option>
+                    }
+                  </select></label
+                >
+                <label
+                  >{{ dictionary.workflow.indications.season
+                  }}<select formControlName="season">
+                    <option value="">{{ dictionary.workflow.indications.selectSeason }}</option>
+                    @for (
+                      option of options('seasons', form.controls.season.value);
+                      track option.code
+                    ) {
+                      <option [value]="option.code" [disabled]="!option.active">
+                        {{ optionLabel(option) }}
+                      </option>
+                    }
+                  </select></label
+                >
+              </div>
+              <label
+                >{{ dictionary.workflow.indications.terrainNotes
+                }}<textarea
+                  formControlName="terrainNotes"
+                  rows="3"
+                  maxlength="2000"
+                  [placeholder]="dictionary.workflow.indications.terrainNotesPlaceholder"
+                ></textarea>
+              </label>
+              <div class="row">
+                <label
+                  >{{ dictionary.workflow.indications.surfaceVariation
+                  }}<input
+                    type="number"
+                    min="0.001"
+                    step="0.001"
+                    formControlName="surfaceVariationMm"
+                    [placeholder]="dictionary.workflow.indications.surfaceVariationPlaceholder"
+                /></label>
+                <label class="check inline"
+                  ><input type="checkbox" formControlName="differentialAnalysisCompleted" /><span>{{
+                    dictionary.workflow.indications.differentialAnalysis
+                  }}</span></label
+                >
+              </div>
+              <fieldset class="choices">
+                <legend>{{ dictionary.workflow.indications.signatures }}</legend>
+                <p>{{ dictionary.workflow.indications.signaturesHint }}</p>
+                @for (
+                  signature of options('indicationSignatures', form.controls.signatures.value);
+                  track signature.code
+                ) {
+                  <label class="check"
+                    ><input
+                      #signatureCheck
+                      type="checkbox"
+                      [disabled]="!signature.active"
+                      [checked]="form.controls.signatures.value.includes(signature.code)"
+                      (change)="toggleSignature(signature.code, signatureCheck.checked)"
+                    /><span>{{ optionLabel(signature) }}</span></label
+                  >
+                }
+              </fieldset>
+              @if (form.controls.signatures.value.includes('surface-removal')) {
+                <label class="depth"
+                  >{{ dictionary.workflow.indications.depressionDepth
+                  }}<input
+                    type="number"
+                    min="5"
+                    max="15"
+                    step="0.1"
+                    formControlName="depressionDepthCm"
+                    [placeholder]="dictionary.workflow.indications.depressionPlaceholder"
+                  /><small>{{ dictionary.workflow.indications.depressionHint }}</small></label
+                >
+              }
+              <label
+                >{{ dictionary.workflow.indications.alternativeCauses
+                }}<textarea
+                  formControlName="alternativeCauses"
+                  rows="3"
+                  maxlength="2000"
+                  [placeholder]="dictionary.workflow.indications.alternativeCausesPlaceholder"
+                ></textarea>
+              </label>
+              <p class="hint">{{ dictionary.workflow.indications.evidenceHint }}</p>
+            </section>
           }
-        </fieldset>
-        <label
-          >{{ dictionary.workflow.surveillance.deployment
-          }}<select formControlName="deployment">
-            <option value="">{{ dictionary.workflow.surveillance.selectDeployment }}</option>
-            @for (
-              option of options('surveillanceDeployments', form.controls.deployment.value);
-              track option.code
-            ) {
-              <option [value]="option.code" [disabled]="!option.active">
-                {{ optionLabel(option) }}
-              </option>
-            }
-          </select></label
-        >
-        @if (
-          form.controls.deployment.value === 'uav' || form.controls.deployment.value === 'combined'
-        ) {
-          <div class="row">
+          @case ('reconnaissance') {
+            <aside class="document-context">
+              <strong>{{ dictionary.workflow.reconnaissance.contextTitle }}</strong>
+              <p>{{ dictionary.workflow.reconnaissance.contextDescription }}</p>
+              <ul class="capability-grid">
+                <li>{{ dictionary.workflow.reconnaissance.platformCapability }}</li>
+                <li>{{ dictionary.workflow.reconnaissance.rgbCapability }}</li>
+                <li>{{ dictionary.workflow.reconnaissance.irCapability }}</li>
+                <li>{{ dictionary.workflow.reconnaissance.magnetometerCapability }}</li>
+                <li>{{ dictionary.workflow.reconnaissance.gprCapability }}</li>
+                <li>{{ dictionary.workflow.reconnaissance.rtkCapability }}</li>
+                <li>{{ dictionary.workflow.reconnaissance.localizationCapability }}</li>
+                <li>{{ dictionary.workflow.reconnaissance.coverageCapability }}</li>
+                <li>{{ dictionary.workflow.reconnaissance.flightCapability }}</li>
+                <li>{{ dictionary.workflow.reconnaissance.payloadCapability }}</li>
+                <li>{{ dictionary.workflow.reconnaissance.speedCapability }}</li>
+                <li>{{ dictionary.workflow.reconnaissance.rgbImagesCapability }}</li>
+                <li>{{ dictionary.workflow.reconnaissance.irImagesCapability }}</li>
+                <li>{{ dictionary.workflow.reconnaissance.magneticSignaturesCapability }}</li>
+                <li>{{ dictionary.workflow.reconnaissance.aiCatalogCapability }}</li>
+              </ul>
+            </aside>
+            <div class="row">
+              <label
+                >{{ dictionary.workflow.reconnaissance.magneticReading
+                }}<input
+                  type="number"
+                  min="10"
+                  step="0.1"
+                  formControlName="magneticReadingNt"
+                  [placeholder]="dictionary.workflow.reconnaissance.magneticPlaceholder"
+              /></label>
+              <label
+                >{{ dictionary.workflow.reconnaissance.gprDepth
+                }}<input
+                  type="number"
+                  min="0.1"
+                  max="30"
+                  step="0.1"
+                  formControlName="gprDepthCm"
+                  [placeholder]="dictionary.workflow.reconnaissance.upTo30"
+              /></label>
+            </div>
+            <div class="row">
+              <label
+                >{{ dictionary.workflow.reconnaissance.rtkAccuracy
+                }}<input
+                  type="number"
+                  min="1"
+                  max="3"
+                  step="0.1"
+                  formControlName="rtkAccuracyCm"
+                  [placeholder]="dictionary.workflow.reconnaissance.rtkPlaceholder"
+              /></label>
+              <label
+                >{{ dictionary.workflow.reconnaissance.localizationAccuracy
+                }}<input
+                  type="number"
+                  min="0.1"
+                  max="5"
+                  step="0.1"
+                  formControlName="localizationAccuracyCm"
+                  [placeholder]="dictionary.workflow.reconnaissance.upTo5"
+              /></label>
+            </div>
+            <div class="row">
+              <label
+                >{{ dictionary.workflow.reconnaissance.probability
+                }}<select formControlName="probability">
+                  <option value="">{{ dictionary.workflow.reconnaissance.unclassified }}</option>
+                  @for (
+                    option of options('riskLevels', form.controls.probability.value);
+                    track option.code
+                  ) {
+                    <option [value]="option.code" [disabled]="!option.active">
+                      {{ optionLabel(option) }}
+                    </option>
+                  }
+                </select></label
+              >
+              <label
+                >{{ dictionary.workflow.reconnaissance.priority
+                }}<select formControlName="priority">
+                  <option value="">{{ dictionary.workflow.reconnaissance.unclassified }}</option>
+                  @for (
+                    option of options('riskLevels', form.controls.priority.value);
+                    track option.code
+                  ) {
+                    <option [value]="option.code" [disabled]="!option.active">
+                      {{ optionLabel(option) }}
+                    </option>
+                  }
+                </select></label
+              >
+            </div>
             <label
-              >{{ dictionary.workflow.surveillance.channels
+              >{{ dictionary.workflow.reconnaissance.georeferencedPoint
               }}<input
-                type="number"
-                min="2"
-                step="1"
-                formControlName="coveredChannels"
-                [placeholder]="dictionary.workflow.surveillance.atLeastTwo"
+                formControlName="georeferencedPointReference"
+                maxlength="500"
+                [placeholder]="dictionary.workflow.reconnaissance.georeferencedPointPlaceholder"
             /></label>
-            <label class="check inline"
-              ><input type="checkbox" formControlName="duplicatedChannelConfiguration" /><span>{{
-                dictionary.workflow.surveillance.duplicatedChannels
+            <label
+              >{{ dictionary.workflow.reconnaissance.riskMap
+              }}<input
+                formControlName="riskMapReference"
+                maxlength="500"
+                [placeholder]="dictionary.workflow.reconnaissance.riskMapPlaceholder"
+            /></label>
+            <label
+              >{{ dictionary.workflow.reconnaissance.aiClassification
+              }}<input
+                formControlName="aiClassificationReference"
+                maxlength="500"
+                [placeholder]="dictionary.workflow.reconnaissance.aiClassificationPlaceholder"
+            /></label>
+            <label class="check single"
+              ><input type="checkbox" formControlName="fusionCompleted" /><span>{{
+                dictionary.workflow.reconnaissance.fusionCompleted
               }}</span></label
             >
-          </div>
-        }
-        <fieldset class="choices methods">
-          <legend>{{ dictionary.workflow.surveillance.methods }}</legend>
-          <p>{{ dictionary.workflow.surveillance.methodsHint }}</p>
-          @for (
-            method of options('surveillanceMethods', form.controls.methods.value);
-            track method.code
-          ) {
-            <label class="check"
-              ><input
-                #methodCheck
-                type="checkbox"
-                [disabled]="!method.active"
-                [checked]="form.controls.methods.value.includes(method.code)"
-                (change)="toggleSurveillanceMethod(method.code, methodCheck.checked)"
-              /><span>{{ optionLabel(method) }}</span></label
+            <label
+              >{{ dictionary.workflow.reconnaissance.finding
+              }}<select formControlName="finding">
+                @for (
+                  option of options('findings', form.controls.finding.value);
+                  track option.code
+                ) {
+                  <option [value]="option.code" [disabled]="!option.active">
+                    {{ optionLabel(option) }}
+                  </option>
+                }
+              </select></label
             >
+            <p class="hint">{{ dictionary.workflow.reconnaissance.evidenceHint }}</p>
           }
-        </fieldset>
-        <div class="row">
-          <label
-            >{{ dictionary.workflow.surveillance.activeDevices
-            }}<input
-              type="number"
-              min="0"
-              step="1"
-              formControlName="activeDeviceCount"
-              [placeholder]="dictionary.workflow.surveillance.activeDevicesPlaceholder"
-          /></label>
-          <label
-            >{{ dictionary.workflow.surveillance.humanActivity
-            }}<select formControlName="humanActivity">
-              <option value="">{{ dictionary.workflow.reconnaissance.unclassified }}</option>
+          @case ('surveillance') {
+            <aside class="document-context">
+              <strong>{{ dictionary.workflow.surveillance.contextTitle }}</strong>
+              <p>{{ dictionary.workflow.surveillance.contextDescription }}</p>
+              <ul class="capability-grid">
+                <li>{{ dictionary.workflow.surveillance.captureCapability }}</li>
+                <li>{{ dictionary.workflow.surveillance.eoIrCapability }}</li>
+                <li>{{ dictionary.workflow.surveillance.directionFindingCapability }}</li>
+                <li>{{ dictionary.workflow.surveillance.mappingCapability }}</li>
+                <li>{{ dictionary.workflow.surveillance.radioCapability }}</li>
+                <li>{{ dictionary.workflow.surveillance.deploymentCapability }}</li>
+              </ul>
+            </aside>
+            <div class="row">
+              <label
+                >{{ dictionary.workflow.surveillance.startedAt
+                }}<input type="datetime-local" formControlName="observationStartedAt"
+              /></label>
+              <label
+                >{{ dictionary.workflow.surveillance.endedAt
+                }}<input type="datetime-local" formControlName="observationEndedAt"
+              /></label>
+            </div>
+            <fieldset class="choices compact">
+              <legend>{{ dictionary.workflow.surveillance.technologies }}</legend>
               @for (
-                option of options('humanActivities', form.controls.humanActivity.value);
-                track option.code
+                technology of options('radioTechnologies', form.controls.radioTechnologies.value);
+                track technology.code
               ) {
-                <option [value]="option.code" [disabled]="!option.active">
-                  {{ optionLabel(option) }}
-                </option>
+                <label class="check"
+                  ><input
+                    #technologyCheck
+                    type="checkbox"
+                    [disabled]="!technology.active"
+                    [checked]="form.controls.radioTechnologies.value.includes(technology.code)"
+                    (change)="toggleRadioTechnology(technology.code, technologyCheck.checked)"
+                  /><span>{{ optionLabel(technology) }}</span></label
+                >
               }
-            </select></label
-          >
-        </div>
-        <label
-          >{{ dictionary.workflow.surveillance.environmentDecision
-          }}<select formControlName="environmentDecision">
-            <option value="">{{ dictionary.workflow.surveillance.noDecision }}</option>
-            @for (
-              option of options('environmentDecisions', form.controls.environmentDecision.value);
-              track option.code
-            ) {
-              <option [value]="option.code" [disabled]="!option.active">
-                {{ optionLabel(option) }}
-              </option>
-            }
-          </select></label
-        >
-        <p class="hint">{{ dictionary.workflow.surveillance.evidenceHint }}</p>
-      }
-      @case ('mitigation') {
-        <aside class="document-context">
-          <strong>{{ dictionary.workflow.mitigation.contextTitle }}</strong>
-          <p>{{ dictionary.workflow.mitigation.contextDescription }}</p>
-          <ul class="capability-grid">
-            <li>{{ dictionary.workflow.mitigation.detectionCapability }}</li>
-            <li>{{ dictionary.workflow.mitigation.interrogationCapability }}</li>
-            <li>{{ dictionary.workflow.mitigation.gprCapability }}</li>
-            <li>{{ dictionary.workflow.mitigation.armCapability }}</li>
-            <li>{{ dictionary.workflow.mitigation.protectionCapability }}</li>
-            <li>{{ dictionary.workflow.mitigation.personnelCapability }}</li>
-          </ul>
-        </aside>
-        <div class="row">
-          <label class="check inline"
-            ><input type="checkbox" formControlName="coordinateReceived" /><span>{{
-              dictionary.workflow.mitigation.coordinateReceived
-            }}</span></label
-          >
-          <label
-            >{{ dictionary.workflow.mitigation.platform
-            }}<select formControlName="platform">
-              <option value="">{{ dictionary.workflow.indications.selectPlatform }}</option>
-              @for (
-                option of options('platforms', form.controls.platform.value);
-                track option.code
-              ) {
-                <option [value]="option.code" [disabled]="!option.active">
-                  {{ optionLabel(option) }}
-                </option>
-              }
-            </select></label
-          >
-        </div>
-        <div class="row">
-          <label
-            >{{ dictionary.workflow.mitigation.protectionLevel
-            }}<select formControlName="protectionLevel">
-              <option value="">{{ dictionary.workflow.mitigation.selectProtection }}</option>
-              @for (
-                option of options('protectionLevels', form.controls.protectionLevel.value);
-                track option.code
-              ) {
-                <option [value]="option.code" [disabled]="!option.active">
-                  {{ optionLabel(option) }}
-                </option>
-              }
-            </select></label
-          >
-          <fieldset class="choice-pair">
-            <legend>{{ dictionary.workflow.mitigation.protectionConfirmed }}</legend>
-            <label class="check"
-              ><input type="checkbox" formControlName="personnelProtectionConfirmed" /><span>{{
-                dictionary.workflow.mitigation.personnel
-              }}</span></label
-            ><label class="check"
-              ><input type="checkbox" formControlName="equipmentProtectionConfirmed" /><span>{{
-                dictionary.workflow.mitigation.equipment
-              }}</span></label
+            </fieldset>
+            <label
+              >{{ dictionary.workflow.surveillance.deployment
+              }}<select formControlName="deployment">
+                <option value="">{{ dictionary.workflow.surveillance.selectDeployment }}</option>
+                @for (
+                  option of options('surveillanceDeployments', form.controls.deployment.value);
+                  track option.code
+                ) {
+                  <option [value]="option.code" [disabled]="!option.active">
+                    {{ optionLabel(option) }}
+                  </option>
+                }
+              </select></label
             >
-          </fieldset>
-        </div>
-        <div class="row three">
-          <label
-            >{{ dictionary.workflow.mitigation.detectionAssets
-            }}<input
-              type="number"
-              min="2"
-              step="1"
-              formControlName="detectionAssets"
-              [placeholder]="dictionary.workflow.surveillance.atLeastTwo"
-          /></label>
-          <label
-            >{{ dictionary.workflow.mitigation.interrogationAssets
-            }}<input
-              type="number"
-              min="1"
-              step="1"
-              formControlName="interrogationAssets"
-              [placeholder]="dictionary.workflow.mitigation.atLeastOne"
-          /></label>
-          <label
-            >{{ dictionary.workflow.mitigation.safetyMargin
-            }}<input
-              type="number"
-              min="0.1"
-              step="0.1"
-              formControlName="safetyMarginM"
-              [placeholder]="dictionary.workflow.mitigation.safetyMarginPlaceholder"
-          /></label>
-        </div>
-        <div class="row">
-          <label class="check inline"
-            ><input type="checkbox" formControlName="gprCoverageOverlap" /><span>{{
-              dictionary.workflow.mitigation.gprOverlap
-            }}</span></label
-          >
-          <label class="check inline"
-            ><input type="checkbox" formControlName="remoteInterrogationCompleted" /><span>{{
-              dictionary.workflow.mitigation.remoteInterrogation
-            }}</span></label
-          >
-        </div>
-        <div class="row three">
-          <label
-            >{{ dictionary.workflow.mitigation.artifactType
-            }}<input
-              formControlName="artifactType"
-              maxlength="500"
-              [placeholder]="dictionary.workflow.mitigation.artifactPlaceholder"
-          /></label>
-          <label
-            >{{ dictionary.workflow.mitigation.orientation
-            }}<input
-              formControlName="orientation"
-              maxlength="500"
-              [placeholder]="dictionary.workflow.mitigation.orientationPlaceholder"
-          /></label>
-          <label
-            >{{ dictionary.workflow.mitigation.activationMechanism
-            }}<input
-              formControlName="activationMechanism"
-              maxlength="500"
-              [placeholder]="dictionary.workflow.mitigation.activationPlaceholder"
-          /></label>
-        </div>
-        <label
-          >{{ dictionary.workflow.mitigation.eodHandoff
-          }}<input
-            formControlName="eodHandoffReference"
-            maxlength="500"
-            [placeholder]="dictionary.workflow.mitigation.eodHandoffPlaceholder"
-        /></label>
-        <div class="row">
-          <label
-            >{{ dictionary.workflow.mitigation.neutralizationResult
-            }}<select formControlName="neutralizationResult">
-              <option value="">{{ dictionary.workflow.mitigation.noResult }}</option>
+            @if (
+              form.controls.deployment.value === 'uav' ||
+              form.controls.deployment.value === 'combined'
+            ) {
+              <div class="row">
+                <label
+                  >{{ dictionary.workflow.surveillance.channels
+                  }}<input
+                    type="number"
+                    min="2"
+                    step="1"
+                    formControlName="coveredChannels"
+                    [placeholder]="dictionary.workflow.surveillance.atLeastTwo"
+                /></label>
+                <label class="check inline"
+                  ><input
+                    type="checkbox"
+                    formControlName="duplicatedChannelConfiguration"
+                  /><span>{{ dictionary.workflow.surveillance.duplicatedChannels }}</span></label
+                >
+              </div>
+            }
+            <fieldset class="choices methods">
+              <legend>{{ dictionary.workflow.surveillance.methods }}</legend>
+              <p>{{ dictionary.workflow.surveillance.methodsHint }}</p>
               @for (
-                option of options(
-                  'neutralizationResults',
-                  form.controls.neutralizationResult.value
-                );
-                track option.code
+                method of options('surveillanceMethods', form.controls.methods.value);
+                track method.code
               ) {
-                <option [value]="option.code" [disabled]="!option.active">
-                  {{ optionLabel(option) }}
-                </option>
+                <label class="check"
+                  ><input
+                    #methodCheck
+                    type="checkbox"
+                    [disabled]="!method.active"
+                    [checked]="form.controls.methods.value.includes(method.code)"
+                    (change)="toggleSurveillanceMethod(method.code, methodCheck.checked)"
+                  /><span>{{ optionLabel(method) }}</span></label
+                >
               }
-            </select></label
-          >
-          <label
-            >{{ dictionary.workflow.mitigation.routeResult
-            }}<select formControlName="routeResult">
-              <option value="">{{ dictionary.workflow.mitigation.noResult }}</option>
-              @for (
-                option of options('routeResults', form.controls.routeResult.value);
-                track option.code
-              ) {
-                <option [value]="option.code" [disabled]="!option.active">
-                  {{ optionLabel(option) }}
-                </option>
-              }
-            </select></label
-          >
-        </div>
-        <fieldset class="techint">
-          <legend>{{ dictionary.workflow.mitigation.techint }}</legend>
-          <label
-            >{{ dictionary.workflow.mitigation.composition
-            }}<textarea formControlName="techintComposition" rows="2" maxlength="2000"></textarea>
+            </fieldset>
+            <div class="row">
+              <label
+                >{{ dictionary.workflow.surveillance.activeDevices
+                }}<input
+                  type="number"
+                  min="0"
+                  step="1"
+                  formControlName="activeDeviceCount"
+                  [placeholder]="dictionary.workflow.surveillance.activeDevicesPlaceholder"
+              /></label>
+              <label
+                >{{ dictionary.workflow.surveillance.humanActivity
+                }}<select formControlName="humanActivity">
+                  <option value="">{{ dictionary.workflow.reconnaissance.unclassified }}</option>
+                  @for (
+                    option of options('humanActivities', form.controls.humanActivity.value);
+                    track option.code
+                  ) {
+                    <option [value]="option.code" [disabled]="!option.active">
+                      {{ optionLabel(option) }}
+                    </option>
+                  }
+                </select></label
+              >
+            </div>
+            <label
+              >{{ dictionary.workflow.surveillance.environmentDecision
+              }}<select formControlName="environmentDecision">
+                <option value="">{{ dictionary.workflow.surveillance.noDecision }}</option>
+                @for (
+                  option of options(
+                    'environmentDecisions',
+                    form.controls.environmentDecision.value
+                  );
+                  track option.code
+                ) {
+                  <option [value]="option.code" [disabled]="!option.active">
+                    {{ optionLabel(option) }}
+                  </option>
+                }
+              </select></label
+            >
+            <p class="hint">{{ dictionary.workflow.surveillance.evidenceHint }}</p>
+          }
+          @case ('mitigation') {
+            <aside class="document-context">
+              <strong>{{ dictionary.workflow.mitigation.contextTitle }}</strong>
+              <p>{{ dictionary.workflow.mitigation.contextDescription }}</p>
+              <ul class="capability-grid">
+                <li>{{ dictionary.workflow.mitigation.detectionCapability }}</li>
+                <li>{{ dictionary.workflow.mitigation.interrogationCapability }}</li>
+                <li>{{ dictionary.workflow.mitigation.gprCapability }}</li>
+                <li>{{ dictionary.workflow.mitigation.armCapability }}</li>
+                <li>{{ dictionary.workflow.mitigation.protectionCapability }}</li>
+                <li>{{ dictionary.workflow.mitigation.personnelCapability }}</li>
+              </ul>
+            </aside>
+            <div class="row">
+              <label class="check inline"
+                ><input type="checkbox" formControlName="coordinateReceived" /><span>{{
+                  dictionary.workflow.mitigation.coordinateReceived
+                }}</span></label
+              >
+              <label
+                >{{ dictionary.workflow.mitigation.platform
+                }}<select formControlName="platform">
+                  <option value="">{{ dictionary.workflow.indications.selectPlatform }}</option>
+                  @for (
+                    option of options('platforms', form.controls.platform.value);
+                    track option.code
+                  ) {
+                    <option [value]="option.code" [disabled]="!option.active">
+                      {{ optionLabel(option) }}
+                    </option>
+                  }
+                </select></label
+              >
+            </div>
+            <div class="row">
+              <label
+                >{{ dictionary.workflow.mitigation.protectionLevel
+                }}<select formControlName="protectionLevel">
+                  <option value="">{{ dictionary.workflow.mitigation.selectProtection }}</option>
+                  @for (
+                    option of options('protectionLevels', form.controls.protectionLevel.value);
+                    track option.code
+                  ) {
+                    <option [value]="option.code" [disabled]="!option.active">
+                      {{ optionLabel(option) }}
+                    </option>
+                  }
+                </select></label
+              >
+              <fieldset class="choice-pair">
+                <legend>{{ dictionary.workflow.mitigation.protectionConfirmed }}</legend>
+                <label class="check"
+                  ><input type="checkbox" formControlName="personnelProtectionConfirmed" /><span>{{
+                    dictionary.workflow.mitigation.personnel
+                  }}</span></label
+                ><label class="check"
+                  ><input type="checkbox" formControlName="equipmentProtectionConfirmed" /><span>{{
+                    dictionary.workflow.mitigation.equipment
+                  }}</span></label
+                >
+              </fieldset>
+            </div>
+            <div class="row three">
+              <label
+                >{{ dictionary.workflow.mitigation.detectionAssets
+                }}<input
+                  type="number"
+                  min="2"
+                  step="1"
+                  formControlName="detectionAssets"
+                  [placeholder]="dictionary.workflow.surveillance.atLeastTwo"
+              /></label>
+              <label
+                >{{ dictionary.workflow.mitigation.interrogationAssets
+                }}<input
+                  type="number"
+                  min="1"
+                  step="1"
+                  formControlName="interrogationAssets"
+                  [placeholder]="dictionary.workflow.mitigation.atLeastOne"
+              /></label>
+              <label
+                >{{ dictionary.workflow.mitigation.safetyMargin
+                }}<input
+                  type="number"
+                  min="0.1"
+                  step="0.1"
+                  formControlName="safetyMarginM"
+                  [placeholder]="dictionary.workflow.mitigation.safetyMarginPlaceholder"
+              /></label>
+            </div>
+            <div class="row">
+              <label class="check inline"
+                ><input type="checkbox" formControlName="gprCoverageOverlap" /><span>{{
+                  dictionary.workflow.mitigation.gprOverlap
+                }}</span></label
+              >
+              <label class="check inline"
+                ><input type="checkbox" formControlName="remoteInterrogationCompleted" /><span>{{
+                  dictionary.workflow.mitigation.remoteInterrogation
+                }}</span></label
+              >
+            </div>
+            <div class="row three">
+              <label
+                >{{ dictionary.workflow.mitigation.artifactType
+                }}<input
+                  formControlName="artifactType"
+                  maxlength="500"
+                  [placeholder]="dictionary.workflow.mitigation.artifactPlaceholder"
+              /></label>
+              <label
+                >{{ dictionary.workflow.mitigation.orientation
+                }}<input
+                  formControlName="orientation"
+                  maxlength="500"
+                  [placeholder]="dictionary.workflow.mitigation.orientationPlaceholder"
+              /></label>
+              <label
+                >{{ dictionary.workflow.mitigation.activationMechanism
+                }}<input
+                  formControlName="activationMechanism"
+                  maxlength="500"
+                  [placeholder]="dictionary.workflow.mitigation.activationPlaceholder"
+              /></label>
+            </div>
+            <label
+              >{{ dictionary.workflow.mitigation.eodHandoff
+              }}<input
+                formControlName="eodHandoffReference"
+                maxlength="500"
+                [placeholder]="dictionary.workflow.mitigation.eodHandoffPlaceholder"
+            /></label>
+            <div class="row">
+              <label
+                >{{ dictionary.workflow.mitigation.neutralizationResult
+                }}<select formControlName="neutralizationResult">
+                  <option value="">{{ dictionary.workflow.mitigation.noResult }}</option>
+                  @for (
+                    option of options(
+                      'neutralizationResults',
+                      form.controls.neutralizationResult.value
+                    );
+                    track option.code
+                  ) {
+                    <option [value]="option.code" [disabled]="!option.active">
+                      {{ optionLabel(option) }}
+                    </option>
+                  }
+                </select></label
+              >
+              <label
+                >{{ dictionary.workflow.mitigation.routeResult
+                }}<select formControlName="routeResult">
+                  <option value="">{{ dictionary.workflow.mitigation.noResult }}</option>
+                  @for (
+                    option of options('routeResults', form.controls.routeResult.value);
+                    track option.code
+                  ) {
+                    <option [value]="option.code" [disabled]="!option.active">
+                      {{ optionLabel(option) }}
+                    </option>
+                  }
+                </select></label
+              >
+            </div>
+            <fieldset class="techint">
+              <legend>{{ dictionary.workflow.mitigation.techint }}</legend>
+              <label
+                >{{ dictionary.workflow.mitigation.composition
+                }}<textarea
+                  formControlName="techintComposition"
+                  rows="2"
+                  maxlength="2000"
+                ></textarea>
+              </label>
+              <label
+                >{{ dictionary.workflow.mitigation.manufacture
+                }}<textarea
+                  formControlName="techintManufacture"
+                  rows="2"
+                  maxlength="2000"
+                ></textarea>
+              </label>
+              <label
+                >{{ dictionary.workflow.mitigation.signature
+                }}<textarea formControlName="techintSignature" rows="2" maxlength="2000"></textarea>
+              </label>
+            </fieldset>
+            <label
+              >{{ dictionary.workflow.mitigation.catalogFeedback
+              }}<input
+                formControlName="catalogFeedbackReference"
+                maxlength="500"
+                [placeholder]="dictionary.workflow.mitigation.catalogFeedbackPlaceholder"
+            /></label>
+            <p class="hint">{{ dictionary.workflow.mitigation.evidenceHint }}</p>
+          }
+        }
+      </form>
+    </section>
+    <div class="evidence-card">
+      <app-evidence-panel
+        [modalMode]="phase().stage === 'indications'"
+        [sectionNumber]="phase().stage === 'indications' ? '1.4' : null"
+        [active]="active()"
+        [evidence]="draft().evidence"
+        [editable]="editable() && !busy()"
+        [allowRemove]="true"
+        [draftMode]="true"
+        [sensorOptions]="evidenceSensors()"
+        [catalogReady]="catalogsReady()"
+        (added)="addEvidence($event)"
+        (removed)="removeEvidence($event)"
+        (draftChange)="pendingEvidence.set($event)"
+      />
+    </div>
+    @if (phase().stage === 'indications') {
+      <section class="section-card confirmations-card" [formGroup]="form">
+        <span class="section-number" aria-hidden="true">1.5</span>
+        <fieldset class="phase-one-actions">
+          <legend>{{ dictionary.workflow.indications.result }}</legend>
+          <label class="confirmation-row">
+            <input type="checkbox" formControlName="actionableAlertGenerated" />
+            <span class="confirmation-copy">
+              <strong>{{ dictionary.workflow.indications.alertGenerated }}</strong>
+              <span class="confirmation-state" aria-hidden="true">{{
+                form.controls.actionableAlertGenerated.value
+                  ? dictionary.workflow.indications.confirmationPresentation.confirmed
+                  : dictionary.workflow.indications.confirmationPresentation.pending
+              }}</span>
+            </span>
+            <span class="confirmation-toggle" aria-hidden="true">{{
+              form.controls.actionableAlertGenerated.value
+                ? dictionary.workflow.indications.confirmationPresentation.withdraw
+                : dictionary.workflow.indications.confirmationPresentation.confirm
+            }}</span>
           </label>
-          <label
-            >{{ dictionary.workflow.mitigation.manufacture
-            }}<textarea formControlName="techintManufacture" rows="2" maxlength="2000"></textarea>
+          <label class="confirmation-row">
+            <input type="checkbox" formControlName="personnelNotExposed" />
+            <span class="confirmation-copy">
+              <strong>{{ dictionary.workflow.indications.personnelNotExposed }}</strong>
+              <span class="confirmation-state" aria-hidden="true">{{
+                form.controls.personnelNotExposed.value
+                  ? dictionary.workflow.indications.confirmationPresentation.confirmed
+                  : dictionary.workflow.indications.confirmationPresentation.pending
+              }}</span>
+            </span>
+            <span class="confirmation-toggle" aria-hidden="true">{{
+              form.controls.personnelNotExposed.value
+                ? dictionary.workflow.indications.confirmationPresentation.withdraw
+                : dictionary.workflow.indications.confirmationPresentation.confirm
+            }}</span>
           </label>
-          <label
-            >{{ dictionary.workflow.mitigation.signature
-            }}<textarea formControlName="techintSignature" rows="2" maxlength="2000"></textarea>
+          <label class="confirmation-row">
+            <input type="checkbox" formControlName="coordinateTransferredToVeles" />
+            <span class="confirmation-copy">
+              <strong>{{ dictionary.workflow.indications.coordinateTransferred }}</strong>
+              <span class="confirmation-state" aria-hidden="true">{{
+                form.controls.coordinateTransferredToVeles.value
+                  ? dictionary.workflow.indications.confirmationPresentation.confirmed
+                  : dictionary.workflow.indications.confirmationPresentation.pending
+              }}</span>
+            </span>
+            <span class="confirmation-toggle" aria-hidden="true">{{
+              form.controls.coordinateTransferredToVeles.value
+                ? dictionary.workflow.indications.confirmationPresentation.withdraw
+                : dictionary.workflow.indications.confirmationPresentation.confirm
+            }}</span>
           </label>
         </fieldset>
-        <label
-          >{{ dictionary.workflow.mitigation.catalogFeedback
-          }}<input
-            formControlName="catalogFeedbackReference"
-            maxlength="500"
-            [placeholder]="dictionary.workflow.mitigation.catalogFeedbackPlaceholder"
-        /></label>
-        <p class="hint">{{ dictionary.workflow.mitigation.evidenceHint }}</p>
-      }
+        <div class="confirmation-references">
+          <p>{{ dictionary.workflow.indications.confirmationPresentation.receiptHint }}</p>
+          <p>{{ dictionary.workflow.indications.confirmationPresentation.recordHint }}</p>
+        </div>
+        <p class="confirmation-hint">
+          {{ dictionary.workflow.indications.confirmationPresentation.saveHint }}
+        </p>
+      </section>
+      <app-reference-review />
     }
-  </form>
-</section>
-<app-evidence-panel
-  [evidence]="draft().evidence"
-  [editable]="editable() && !busy()"
-  [allowRemove]="true"
-  [draftMode]="true"
-  [sensorOptions]="evidenceSensors()"
-  [catalogReady]="catalogsReady()"
-  (added)="addEvidence($event)"
-  (removed)="removeEvidence($event)"
-  (draftChange)="pendingEvidence.set($event)"
-/>
-@if (editable()) {
-  <section class="validation" [attr.aria-label]="dictionary.workflow.editor.validationLabel">
-    <h4>{{ dictionary.workflow.editor.validationHeading }}</h4>
-    @if (issues().length) {
-      <p>{{ dictionary.workflow.editor.validationPending }}</p>
-      <ul>
-        @for (issue of issues(); track $index) {
-          <li>{{ issue }}</li>
+  </div>
+  @if (editable()) {
+    <section class="validation" [attr.aria-label]="dictionary.workflow.editor.validationLabel">
+      <h4>{{ dictionary.workflow.editor.validationHeading }}</h4>
+      @if (issues().length) {
+        <p>{{ dictionary.workflow.editor.validationPending }}</p>
+        @if (phase().stage === 'indications') {
+          <strong class="pending-count" role="status">{{
+            i18n.format(
+              pendingSections().length === 1
+                ? dictionary.workflow.presentation.pendingSectionOne
+                : dictionary.workflow.presentation.pendingSectionMany,
+              { count: i18n.number(pendingSections().length) }
+            )
+          }}</strong>
+          <ul class="pending-sections">
+            @for (section of pendingSections(); track section.id) {
+              <li [attr.data-section]="section.id">
+                <span class="pending-section-number">{{ section.id }}</span>
+                <span>{{ section.title }}</span>
+              </li>
+            }
+          </ul>
+        } @else {
+          <strong class="pending-count">{{
+            i18n.format(dictionary.workflow.presentation.pending, {
+              count: i18n.number(issues().length),
+            })
+          }}</strong>
+          <details class="requirements-list">
+            <summary>{{ dictionary.workflow.presentation.showRequirements }}</summary>
+            <ul>
+              @for (issue of issues(); track $index) {
+                <li>{{ issue }}</li>
+              }
+            </ul>
+          </details>
         }
-      </ul>
-    } @else {
-      <p>{{ dictionary.workflow.editor.validationComplete }}</p>
-    }
-    @if (basePending()) {
-      <p class="notice">{{ basePendingMessage() || dictionary.workflow.panel.basePending }}</p>
-    }
-    @if (pendingEvidence()) {
-      <p class="notice">{{ dictionary.workflow.editor.pendingEvidence }}</p>
-    }
-    @if (validationBlockedReason()) {
-      <p class="notice">{{ validationBlockedReason() }}</p>
-    }
-    <div class="actions">
-      <span>{{
-        dirty() ? dictionary.workflow.editor.unsavedChanges : dictionary.workflow.editor.noChanges
-      }}</span>
-      <button
-        type="button"
-        class="secondary"
-        [disabled]="
-          busy() ||
-          !catalogsReady() ||
-          basePending() ||
-          pendingEvidence() ||
-          form.invalid ||
-          !dirty()
-        "
-        (click)="save()"
-      >
-        {{ busy() ? dictionary.workflow.editor.processing : dictionary.workflow.editor.saveDraft }}
-      </button>
-      <button
-        type="button"
-        class="primary"
-        [disabled]="
-          busy() ||
-          !catalogsReady() ||
-          basePending() ||
-          dirty() ||
-          issues().length > 0 ||
-          !!validationBlockedReason()
-        "
-        (click)="validate()"
-      >
-        {{ validationLabel() }}
-      </button>
-    </div>
-    <small>{{ dictionary.workflow.editor.validationHint }}</small>
-  </section>
-}
+      } @else {
+        <p>{{ dictionary.workflow.editor.validationComplete }}</p>
+      }
+      @if (basePending()) {
+        <p class="notice">{{ basePendingMessage() || dictionary.workflow.panel.basePending }}</p>
+      }
+      @if (pendingEvidence()) {
+        <p class="notice">{{ dictionary.workflow.editor.pendingEvidence }}</p>
+      }
+      @if (validationBlockedReason()) {
+        <p class="notice">{{ validationBlockedReason() }}</p>
+      }
+      <div class="actions">
+        <span>{{
+          dirty() ? dictionary.workflow.editor.unsavedChanges : dictionary.workflow.editor.noChanges
+        }}</span>
+        <button
+          type="button"
+          class="secondary"
+          [disabled]="
+            busy() ||
+            !catalogsReady() ||
+            basePending() ||
+            pendingEvidence() ||
+            form.invalid ||
+            !dirty()
+          "
+          (click)="save()"
+        >
+          {{
+            busy() ? dictionary.workflow.editor.processing : dictionary.workflow.editor.saveDraft
+          }}
+        </button>
+        <button
+          type="button"
+          class="primary"
+          [disabled]="
+            busy() ||
+            !catalogsReady() ||
+            basePending() ||
+            dirty() ||
+            issues().length > 0 ||
+            !!validationBlockedReason()
+          "
+          (click)="validate()"
+        >
+          {{ validationLabel() }}
+        </button>
+      </div>
+      <small>{{ dictionary.workflow.editor.validationHint }}</small>
+    </section>
+  }
+</div>
