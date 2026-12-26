@@ -47,7 +47,7 @@ import { CatalogsService } from '../../core/services/catalogs.service';
 import { AuthService } from '../../core/services/auth.service';
 import { EvidencePanel } from '../detection/evidence-panel';
 import { ReferenceReview } from './reference-review';
-import { phaseOnePendingSections, PhaseOneSectionId } from './phase-one-requirements';
+import { phaseRequirementSummary } from './phase-requirements';
 
 @Component({
   selector: 'app-note-phase-editor',
@@ -92,21 +92,15 @@ export class NotePhaseEditor {
   readonly issues = computed(() =>
     notePhaseIssues(this.note(), this.phase().stage, this.draft(), this.dictionary.workflow),
   );
-  readonly pendingSections = computed(() => {
-    if (this.phase().stage !== 'indications') return [];
-    const dictionary = this.dictionary.workflow;
-    const titles: Record<PhaseOneSectionId, string> = {
-      '1.1': dictionary.notes.identityHeading,
-      '1.2': dictionary.presentation.records,
-      '1.3': dictionary.presentation.details,
-      '1.4': dictionary.evidence.heading,
-      '1.5': dictionary.indications.result,
-    };
-    return phaseOnePendingSections(this.note(), this.draft()).map((id) => ({
-      id,
-      title: titles[id],
-    }));
-  });
+  readonly requirementSummary = computed(() =>
+    phaseRequirementSummary(
+      this.note(),
+      this.phase().stage,
+      this.draft(),
+      this.dictionary.workflow,
+    ),
+  );
+  readonly pendingSections = computed(() => this.requirementSummary().sections);
   readonly validationLabel = computed(() =>
     this.phase().stage === 'mitigation'
       ? this.dictionary.workflow.editor.validateClose

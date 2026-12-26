@@ -159,24 +159,64 @@ describe('NotePhaseEditor catalogs', () => {
     expect(component.draft()).toEqual(before);
   });
 
-  it('conserva la lista de requisitos individuales en las otras fases', async () => {
-    flushIndications();
-    await fixture.whenStable();
-    fixture.componentRef.setInput('phase', structuredClone(emptyNoteWorkflow().phases[1]));
-    fixture.detectChanges();
-    http
-      .expectOne((request) => request.params.get('stage') === 'reconnaissance')
-      .flush({ version: 1, catalogs: {} });
-    await fixture.whenStable();
-    fixture.detectChanges();
+  it.each([2, 3, 4])(
+    'agrupa los requisitos de Fase %i por sus bloques y conserva el borrador',
+    async (number) => {
+      flushIndications();
+      await fixture.whenStable();
+      const next = structuredClone(emptyNoteWorkflow().phases[number - 1]);
+      fixture.componentRef.setInput('phase', next);
+      fixture.detectChanges();
+      http
+        .expectOne((request) => request.params.get('stage') === next.stage)
+        .flush({ version: 1, catalogs: {} });
+      await fixture.whenStable();
+      fixture.detectChanges();
 
-    expect(fixture.nativeElement.querySelector('.pending-sections')).toBeNull();
-    expect(
-      [...fixture.nativeElement.querySelectorAll('.requirements-list li')].map((row: Element) =>
-        row.textContent?.trim(),
-      ),
-    ).toEqual(component.issues());
-  });
+      expect(component.issues().length).toBeGreaterThan(2);
+      expect(pendingSectionNumbers()).toEqual([`${number}.1`, `${number}.2`]);
+      expect(fixture.nativeElement.querySelector('.validation details')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.pending-count').textContent).toContain(
+        '2 secciones pendientes',
+      );
+      expect(
+        fixture.nativeElement.querySelector('.phase-body > .section-number').textContent.trim(),
+      ).toBe(`${number}.1`);
+      expect(
+        fixture.nativeElement
+          .querySelector('app-evidence-panel .section-number')
+          .textContent.trim(),
+      ).toBe(`${number}.2`);
+
+      const originalNote = component.note();
+      fixture.componentRef.setInput('note', { ...originalNote, title: '', content: '' });
+      fixture.detectChanges();
+      expect(pendingSectionNumbers()).toEqual([`${number}.1`, `${number}.2`]);
+      expect(fixture.nativeElement.querySelector('.pending-count').textContent).toContain(
+        '2 secciones pendientes',
+      );
+      expect(fixture.nativeElement.querySelector('.general-data-notice').textContent).toContain(
+        'Completa los datos generales de la incidencia en la Fase 1.',
+      );
+      fixture.componentRef.setInput('note', originalNote);
+      fixture.detectChanges();
+      expect(pendingSectionNumbers()).toEqual([`${number}.1`, `${number}.2`]);
+      expect(fixture.nativeElement.querySelector('.general-data-notice')).toBeNull();
+
+      const before = structuredClone(component.draft());
+      TestBed.inject(I18nService).setLanguage('en');
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.pending-count').textContent).toContain(
+        '2 pending sections',
+      );
+      expect(fixture.nativeElement.querySelector('.pending-sections').textContent).toContain(
+        'Phase information',
+      );
+      expect(pendingSectionNumbers()).toEqual([`${number}.1`, `${number}.2`]);
+      expect(component.draft()).toEqual(before);
+      http.expectNone((request) => request.method !== 'GET');
+    },
+  );
 
   it('añade al borrador la autoría y hora de aceptación sin guardar por HTTP', async () => {
     flushIndications();

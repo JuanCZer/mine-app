@@ -54,3 +54,20 @@ Verificación del 30 de noviembre de 2026:
 - La primera compilación detectó 69 bytes sobre el presupuesto de la hoja del editor. Se trasladó íntegro el bloque de estilos del panel a `note-phase-validation.less`; la compilación posterior terminó sin advertencias. Formato Prettier y `git diff --check` aprobados.
 - Safari local, pestaña nueva autenticada: resumen visible con cinco secciones, numeración/etiquetas legibles y sin superposición en escritorio. No se capturaron ni guardaron datos. Se conservaron los borradores de las otras pestañas. No se afirma una comprobación móvil ni visual en inglés; EN/ESP y conservación de borrador se verificaron por pruebas automatizadas.
 - No se modificó API/DB, no hay SQL que ejecutar. Cambios locales en `main`, sin commit, push o despliegue.
+
+## Ampliación a Fases 2, 3 y 4 — 25 de diciembre de 2026
+
+Solicitud: aplicar el mismo resumen por sección a las fases restantes. Se amplía el alcance original de este plan, conservando los grupos de Fase 1.
+
+- [x] Generalizar la proyección a `phaseRequirementSummary` en `client/app/components/notes/phase-requirements.ts`, que sustituye al archivo `phase-one-requirements.ts`.
+- [x] Agrupar los requisitos según los dos bloques principales existentes de cada fase: información (`2.1`, `3.1`, `4.1`) y evidencias (`2.2`, `3.2`, `4.2`). La sección `1.1` pertenece únicamente a Fase 1; los datos generales pendientes se avisan por separado en las demás fases. No inventar subdivisiones de dominio.
+- [x] Aplicar lista visible, contador de secciones y disposición lateral responsive a todas las fases. Añadir numeración y encabezados coincidentes a los bloques existentes, con textos EN/ESP.
+- [x] Conservar condiciones, controles, borradores, validación y guardado. Los mensajes repetidos de evidencias se deduplican en una fila.
+- [x] Sustituir la prueba del comportamiento anterior por tres casos de integración, uno por fase. Fallaron inicialmente por ausencia del resumen; después pasaron los 17 casos del editor.
+- [x] Verificar suite completa: 197 pruebas aprobadas en 27 archivos, compilación de producción sin advertencias, Prettier y `git diff --check` correctos.
+- [x] Comparar con HEAD: validador idéntico, mismos atributos de todos los controles y mismos métodos/condiciones de guardado y validación. Sin modificaciones de API/DB.
+- [ ] Revisión visual autenticada de las fases restantes: la pestaña nueva de Safari en localhost redirige a `/login?returnUrl=%2Fincidencias`. No se modificó la pestaña de producción ni se introdujeron datos.
+
+El resumen utiliza las reglas existentes exclusivamente para presentar sus resultados. Los avisos independientes de datos sin guardar y los contadores de requisitos de la navegación mantienen su comportamiento. El modo de consulta conserva una columna; en anchos reducidos el panel queda en el flujo normal. Cambios locales en `main`, sin commit ni push realizados durante esta ampliación.
+
+Corrección solicitada el mismo día: el primer agrupador añadía `1.1` a las fases 2–4 cuando faltaban datos generales. Ahora el resumen devuelve por separado las secciones locales y el aviso general; `1.1` no aparece ni cuenta en las otras fases. Se conserva el aviso de guardado existente cuando corresponde y se evita mostrar una lista vacía o declarar información completa si quedan requisitos generales. Las tres pruebas de regresión reprodujeron la fila adicional antes del arreglo; la verificación final aprobó 197 pruebas y compilación sin advertencias. No se cambió la validación original ni se realizó una nueva revisión visual autenticada.

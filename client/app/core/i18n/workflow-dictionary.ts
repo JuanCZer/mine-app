@@ -7,6 +7,7 @@ export const es = {
     browse: 'Explorar incidencias',
     records: 'Levantamientos LiDAR',
     details: 'Información complementaria',
+    phaseData: 'Información de la fase',
     pending: '{count} requisitos pendientes',
     pendingSectionOne: '{count} sección pendiente',
     pendingSectionMany: '{count} secciones pendientes',
@@ -117,6 +118,7 @@ export const es = {
     validationLabel: 'Requisitos pendientes y validación de la fase',
     validationHeading: 'Requisitos para validar',
     validationPending: 'Falta completar lo siguiente. Puedes cambiar de fase y volver después:',
+    generalDataPending: 'Completa los datos generales de la incidencia en la Fase 1.',
     validationComplete:
       'Información completa. Guarda el borrador cuando termines; puedes cambiar de fase sin validarlo.',
     pendingEvidence: 'Agrega al borrador la evidencia que estás escribiendo o limpia sus campos.',
@@ -476,6 +478,7 @@ export const en: WorkflowDictionary = {
     browse: 'Browse incidents',
     records: 'LiDAR surveys',
     details: 'Additional information',
+    phaseData: 'Phase information',
     pending: '{count} pending requirements',
     pendingSectionOne: '{count} pending section',
     pendingSectionMany: '{count} pending sections',
@@ -584,6 +587,7 @@ export const en: WorkflowDictionary = {
     validationLabel: 'Pending requirements and phase validation',
     validationHeading: 'Validation requirements',
     validationPending: 'Complete the following items. You can switch phases and return later:',
+    generalDataPending: 'Complete the incident’s general details in Phase 1.',
     validationComplete:
       'Information complete. Save the draft when you finish; you can switch phases without validating it.',
     pendingEvidence: 'Add the evidence you are entering to the draft or clear its fields.',

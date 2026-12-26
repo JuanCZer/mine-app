@@ -12,7 +12,7 @@
 .phase-main {
   grid-template-columns: minmax(0, 1fr);
 }
-.phase-layout.phase-one {
+.phase-layout {
   grid-template-columns: minmax(0, 1fr) 280px;
 }
 .phase-layout.readonly {
@@ -311,14 +311,14 @@ button:disabled {
   font-size: 11px;
   line-height: 1.6;
 }
-.phase-one .actions button {
+.actions button {
   width: 100%;
 }
 @container note-editor (max-width: 920px) {
-  .phase-layout.phase-one {
+  .phase-layout {
     grid-template-columns: minmax(0, 1fr);
   }
-  .validation {
+  .phase-layout .validation {
     position: static;
   }
 }
@@ -336,10 +336,10 @@ button:disabled {
   }
 }
 @media (max-width: 700px) {
-  .phase-layout.phase-one {
+  .phase-layout {
     grid-template-columns: minmax(0, 1fr);
   }
-  .validation {
+  .phase-layout .validation {
     position: static;
   }
   .row,

@@ -5,6 +5,10 @@
 >
   <div class="phase-main">
     <section class="phase-body">
+      @if (phase().stage !== 'indications') {
+        <span class="section-number" aria-hidden="true">{{ phaseNumber() }}.1</span>
+        <h4>{{ dictionary.workflow.presentation.phaseData }}</h4>
+      }
       @if (phase().validatedAt) {
         <p class="validated-stamp">{{ validatedStamp() }}</p>
       }
@@ -797,7 +801,7 @@
     <div class="evidence-card">
       <app-evidence-panel
         [modalMode]="phase().stage === 'indications'"
-        [sectionNumber]="phase().stage === 'indications' ? '1.4' : null"
+        [sectionNumber]="phase().stage === 'indications' ? '1.4' : phaseNumber() + '.2'"
         [active]="active()"
         [evidence]="draft().evidence"
         [editable]="editable() && !busy()"
@@ -878,42 +882,31 @@
   @if (editable()) {
     <section class="validation" [attr.aria-label]="dictionary.workflow.editor.validationLabel">
       <h4>{{ dictionary.workflow.editor.validationHeading }}</h4>
-      @if (issues().length) {
+      @if (pendingSections().length) {
         <p>{{ dictionary.workflow.editor.validationPending }}</p>
-        @if (phase().stage === 'indications') {
-          <strong class="pending-count" role="status">{{
-            i18n.format(
-              pendingSections().length === 1
-                ? dictionary.workflow.presentation.pendingSectionOne
-                : dictionary.workflow.presentation.pendingSectionMany,
-              { count: i18n.number(pendingSections().length) }
-            )
-          }}</strong>
-          <ul class="pending-sections">
-            @for (section of pendingSections(); track section.id) {
-              <li [attr.data-section]="section.id">
-                <span class="pending-section-number">{{ section.id }}</span>
-                <span>{{ section.title }}</span>
-              </li>
-            }
-          </ul>
-        } @else {
-          <strong class="pending-count">{{
-            i18n.format(dictionary.workflow.presentation.pending, {
-              count: i18n.number(issues().length),
-            })
-          }}</strong>
-          <details class="requirements-list">
-            <summary>{{ dictionary.workflow.presentation.showRequirements }}</summary>
-            <ul>
-              @for (issue of issues(); track $index) {
-                <li>{{ issue }}</li>
-              }
-            </ul>
-          </details>
-        }
-      } @else {
+        <strong class="pending-count" role="status">{{
+          i18n.format(
+            pendingSections().length === 1
+              ? dictionary.workflow.presentation.pendingSectionOne
+              : dictionary.workflow.presentation.pendingSectionMany,
+            { count: i18n.number(pendingSections().length) }
+          )
+        }}</strong>
+        <ul class="pending-sections">
+          @for (section of pendingSections(); track section.id) {
+            <li [attr.data-section]="section.id">
+              <span class="pending-section-number">{{ section.id }}</span>
+              <span>{{ section.title }}</span>
+            </li>
+          }
+        </ul>
+      } @else if (!issues().length) {
         <p>{{ dictionary.workflow.editor.validationComplete }}</p>
+      }
+      @if (requirementSummary().generalDataPending && !basePending()) {
+        <p class="notice general-data-notice">
+          {{ dictionary.workflow.editor.generalDataPending }}
+        </p>
       }
       @if (basePending()) {
         <p class="notice">{{ basePendingMessage() || dictionary.workflow.panel.basePending }}</p>
