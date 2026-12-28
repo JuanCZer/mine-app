@@ -150,7 +150,11 @@
         }
       </div>
     </header>
-    <main><router-outlet /></main>
+    <main>
+      <div class="page-content">
+        <router-outlet />
+      </div>
+    </main>
     <footer>{{ dictionary.account.footer }}</footer>
   </section>
 </div>

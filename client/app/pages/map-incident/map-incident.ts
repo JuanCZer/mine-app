@@ -76,8 +76,6 @@ import { MapService } from '../../core/services/map.service';
   styles: `
     :host {
       display: block;
-      max-width: 960px;
-      margin: auto;
       color: var(--text);
     }
     a {
