@@ -474,6 +474,12 @@ class UserAdministrationSqlContractTests(unittest.TestCase):
             self.assertIn('normalized_definition', constraint_report)
             self.assertIn('actual.normalized_definition IS DISTINCT FROM expected.normalized_definition',
                           constraint_report)
+            self.assertIn(
+                "('app', 'identity_rate_limit_key_state', 'trg_identity_rate_limit_active_key', 't', "
+                "NULL, true, true, true)",
+                normalized(constraint_report),
+            )
+            self.assertIn("'trg_identity_rate_limit_active_key'", trigger_report)
             for constraint_name in (
                 'AspNetUsers_ManagementVersion_check',
                 'AspNetUserRoles_UserId_fkey',

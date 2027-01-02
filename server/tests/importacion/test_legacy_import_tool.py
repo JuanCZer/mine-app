@@ -11,16 +11,30 @@ PROJECT = ROOT / "backend-import" / "LegacyImport.Tool.csproj"
 
 
 class LegacyImportToolTests(unittest.TestCase):
-    def run_tool(self, *arguments: str, connection: str | None = None) -> subprocess.CompletedProcess[str]:
-        environment = {
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.configuration = os.environ.get("GDS_TEST_IMPORT_CONFIGURATION", "Debug")
+        if cls.configuration not in ("Debug", "Release"):
+            raise ValueError("GDS_TEST_IMPORT_CONFIGURATION debe ser Debug o Release.")
+        cls.environment = {
             key: value
             for key, value in os.environ.items()
             if key.lower() != "postgres_deploy_url" and not key.lower().startswith("connectionstrings__")
         }
+        build = subprocess.run(
+            ["dotnet", "build", str(PROJECT), "--configuration", cls.configuration, "--nologo"],
+            cwd=ROOT, env=cls.environment, capture_output=True, text=True, timeout=180,
+        )
+        if build.returncode:
+            raise RuntimeError(build.stdout + build.stderr)
+
+    def run_tool(self, *arguments: str, connection: str | None = None) -> subprocess.CompletedProcess[str]:
+        environment = self.environment.copy()
         if connection is not None:
             environment["POSTGRES_DEPLOY_URL"] = connection
         return subprocess.run(
-            ["dotnet", "run", "--no-build", "--project", str(PROJECT), "--", *arguments],
+            ["dotnet", "run", "--no-build", "--configuration", self.configuration,
+             "--project", str(PROJECT), "--", *arguments],
             cwd=ROOT,
             env=environment,
             text=True,

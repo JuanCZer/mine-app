@@ -17,7 +17,7 @@ public sealed record PhaseOneIntake(
     double? SurfaceVariationMm = null, bool ActionableAlertGenerated = false,
     bool PersonnelNotExposed = false, bool CoordinateTransferredToVeles = false,
     string ObservedAt = "", string CollectionSource = "", List<string>? Signatures = null,
-    string AlternativeCauses = "", double? DepressionDepthCm = null)
+    string AlternativeCauses = "", double? DepressionDepthCm = null, string EventTimeZone = "")
 {
     public static PhaseOneIntake Empty() => new(Signatures: []);
 }
@@ -35,7 +35,7 @@ public sealed record SurveillanceIntake(
     string ObservationStartedAt = "", string ObservationEndedAt = "", List<string>? RadioTechnologies = null,
     List<string>? Methods = null, string Deployment = "", int? CoveredChannels = null,
     bool DuplicatedChannelConfiguration = false, int? ActiveDeviceCount = null,
-    string HumanActivity = "", string EnvironmentDecision = "")
+    string HumanActivity = "", string EnvironmentDecision = "", string EventTimeZone = "")
 {
     public static SurveillanceIntake Empty() => new("", "", [], [], "", null, false, null, "", "");
 }
@@ -157,6 +157,7 @@ public static class WorkflowRules
             || data.TerrainNotes is null || data.TerrainNotes.Length > 2000 || data.Evidence.Count > 100)
             throw new WorkflowException("Revisa los campos y los límites de longitud de la fase.", "phase_fields_invalid", 400);
         var indications = data.Indications;
+        EventTime.CheckZone(indications?.EventTimeZone);
         if (indications is not null && (
             !FiniteWithin(indications.FlightDurationMin, 0, 43)
             || !FiniteWithin(indications.LidarPointRate, 0, 5000000)
@@ -191,6 +192,7 @@ public static class WorkflowRules
             || surveillance.ActiveDeviceCount is { } devices && (devices < 0 || devices > 100000)
             ))
             throw new WorkflowException("La información de vigilancia no corresponde al formato de la fase 3.", "surveillance_data_invalid", 400);
+        if (surveillance is not null) EventTime.CheckPeriod(surveillance);
         var mitigation = data.Mitigation;
         if (mitigation is not null && (
             mitigation.DetectionAssets is { } detectionAssets && (detectionAssets < 0 || detectionAssets > 100)
@@ -218,7 +220,6 @@ public static class WorkflowRules
     public static List<ApiMessage> ValidationIssueDetails(Note note, string stage, PhaseData data)
     {
         var issues = new List<ApiMessage>();
-        var review = data.Review;
         if (string.IsNullOrWhiteSpace(note.Title) || string.IsNullOrWhiteSpace(note.Content) || string.IsNullOrWhiteSpace(note.State)
             || note.Altitude is null || !double.IsFinite(note.Altitude.Value) || Math.Abs(note.Altitude.Value) > 90
             || note.Longitude is null || !double.IsFinite(note.Longitude.Value) || Math.Abs(note.Longitude.Value) > 180)
@@ -226,82 +227,106 @@ public static class WorkflowRules
         switch (stage)
         {
             case "indications":
-                var indications = data.Indications;
-                if (string.IsNullOrWhiteSpace(review.Baseline)) issues.Add(new("baseline_required", "Falta la referencia del levantamiento base."));
-                if (string.IsNullOrWhiteSpace(review.Comparison)) issues.Add(new("comparison_required", "Falta la referencia del levantamiento de comparación."));
-                if (indications is null || indications.Platform != "if1200a") issues.Add(new("indications_platform_required", "Indica la plataforma Inspired Flight IF1200A."));
-                if (indications is null || !indications.BlueUasNdaaCompliant) issues.Add(new("platform_compliance_required", "Confirma el cumplimiento Blue UAS / NDAA de la plataforma."));
-                if (indications is null || indications.FlightDurationMin is not { } flightDuration || flightDuration <= 0 || flightDuration > 43) issues.Add(new("flight_duration_required", "Registra una duración de vuelo entre 0 y 43 minutos."));
-                if (indications is null || indications.LidarPointRate is not { } pointRate || pointRate < 640000) issues.Add(new("lidar_point_rate_required", "Registra una captura LiDAR de al menos 640,000 puntos por segundo."));
-                if (indications is null || indications.PayloadLb is not { } payload || payload <= 0 || payload > 19.1) issues.Add(new("payload_required", "Registra una carga útil entre 0 y 19.1 lb."));
-                if (indications is null || indications.MissionSpeedMph is not { } missionSpeed || missionSpeed <= 0 || missionSpeed > 56) issues.Add(new("mission_speed_required", "Registra una velocidad de misión entre 0 y 56 mph."));
-                if (indications is null || indications.WindKnots is not { } wind || wind < 0 || wind > 23) issues.Add(new("wind_speed_required", "Registra una resistencia de viento de hasta 23 nudos."));
-                if (indications is null || string.IsNullOrWhiteSpace(indications.TerrainModelReference)) issues.Add(new("terrain_model_required", "Agrega la referencia del modelo tridimensional denso del corredor."));
-                if (indications is null || !indications.DifferentialAnalysisCompleted) issues.Add(new("differential_analysis_required", "Confirma la ejecución del algoritmo diferencial contra la línea base."));
-                if (indications is null || indications.SurfaceVariationMm is not { } surfaceVariation || surfaceVariation <= 0) issues.Add(new("surface_variation_required", "Registra la variación milimétrica de superficie observada."));
-                if (indications is null || !indications.ActionableAlertGenerated) issues.Add(new("actionable_alert_required", "Confirma la generación de una alerta procesable de I&W."));
-                if (indications is null || !indications.PersonnelNotExposed) issues.Add(new("personnel_not_exposed_required", "Confirma que el levantamiento no expuso personal al área de riesgo."));
-                if (indications is null || !indications.CoordinateTransferredToVeles) issues.Add(new("coordinate_transfer_required", "Confirma la transferencia de la coordenada de anomalía a VELES."));
-                if (indications is null || string.IsNullOrWhiteSpace(indications.ObservedAt) || !DateTime.TryParse(indications.ObservedAt, out _)) issues.Add(new("comparison_time_required", "Registra la fecha y hora del levantamiento comparativo."));
-                if (indications is null || !IndicationSources.Contains(indications.CollectionSource)) issues.Add(new("indications_source_required", "Indica la fuente LiDAR del levantamiento de Fase 1."));
-                if (indications?.Signatures is null || indications.Signatures.Count == 0) issues.Add(new("indication_signature_required", "Selecciona al menos una firma de alteración del terreno observada."));
-                if (indications?.Signatures?.Contains("surface-removal") == true && (indications.DepressionDepthCm is not { } depth || depth < 5 || depth > 15)) issues.Add(new("depression_depth_required", "Para una depresión o remoción, registra una profundidad estimada entre 5 y 15 cm."));
-                if (string.IsNullOrWhiteSpace(data.TerrainNotes)) issues.Add(new("terrain_conditions_required", "Describe las condiciones base de topografía, vegetación y suelo."));
-                if (indications is null || string.IsNullOrWhiteSpace(indications.AlternativeCauses)) issues.Add(new("alternative_causes_required", "Documenta las causas naturales o actividades civiles consideradas para descartar un falso positivo."));
-                if (!data.Evidence.Any(e => e.Sensor == "LiDAR")) issues.Add(new("lidar_evidence_required", "Agrega la referencia de la nube de puntos o producto LiDAR que sustenta el indicio."));
+                ValidateIndications(data, issues);
                 break;
             case "reconnaissance":
-                var reconnaissance = data.Reconnaissance;
-                if (!new[] { "confirmed", "false-positive" }.Contains(review.Finding)) issues.Add(new("finding_required", "El dictamen está pendiente o es inconcluso."));
-                foreach (var sensor in new[] { "GPR", "Magnetometría", "RGB", "IR" }) if (!data.Evidence.Any(e => e.Sensor == sensor)) issues.Add(new("veles_evidence_required", $"Agrega la evidencia {sensor} de VELES.", new Dictionary<string, object?> { ["sensor"] = sensor }));
-                if (reconnaissance is null || reconnaissance.MagneticReadingNt is not { } magneticReading || magneticReading < 10) issues.Add(new("magnetic_reading_required", "Registra una lectura magnetométrica de al menos 10 nT."));
-                if (reconnaissance is null || reconnaissance.GprDepthCm is not { } gprDepth || gprDepth <= 0 || gprDepth > 30) issues.Add(new("gpr_depth_required", "Registra la profundidad GPR observada, hasta 30 cm."));
-                if (reconnaissance is null || reconnaissance.RtkAccuracyCm is not { } rtkAccuracy || rtkAccuracy < 1 || rtkAccuracy > 3) issues.Add(new("rtk_accuracy_required", "Registra precisión RTK entre 1 y 3 cm."));
-                if (reconnaissance is null || reconnaissance.LocalizationAccuracyCm is not { } localizationAccuracy || localizationAccuracy <= 0 || localizationAccuracy > 5) issues.Add(new("localization_accuracy_required", "Registra la localización de la amenaza con precisión de hasta 5 cm."));
-                if (reconnaissance is null || !RiskLevels.Contains(reconnaissance.Probability) || !RiskLevels.Contains(reconnaissance.Priority)) issues.Add(new("risk_classification_required", "Clasifica la probabilidad y prioridad de la anomalía."));
-                if (reconnaissance is null || string.IsNullOrWhiteSpace(reconnaissance.GeoreferencedPointReference)) issues.Add(new("georeferenced_point_required", "Agrega la referencia del punto georreferenciado resultante."));
-                if (reconnaissance is null || string.IsNullOrWhiteSpace(reconnaissance.RiskMapReference)) issues.Add(new("risk_map_required", "Agrega la referencia del mapa de riesgo."));
-                if (reconnaissance is null || string.IsNullOrWhiteSpace(reconnaissance.AiClassificationReference)) issues.Add(new("ai_classification_required", "Agrega la referencia de clasificación IA de VELES."));
-                if (reconnaissance is null || !reconnaissance.FusionCompleted) issues.Add(new("sensor_fusion_required", "Confirma la fusión de GPR, magnetometría, RGB e infrarrojo térmico."));
+                ValidateReconnaissance(data, issues);
                 break;
             case "surveillance":
-                var surveillance = data.Surveillance;
-                if (surveillance is null || !DateTime.TryParse(surveillance.ObservationStartedAt, out _) || !DateTime.TryParse(surveillance.ObservationEndedAt, out _)) issues.Add(new("surveillance_period_required", "Registra el inicio y cierre del periodo de vigilancia."));
-                if (surveillance?.RadioTechnologies is null || surveillance.RadioTechnologies.Count == 0) issues.Add(new("radio_technologies_required", "Indica las tecnologías móviles observadas: 2G, 3G, 4G o 5G."));
-                if (surveillance?.Methods?.Contains("imsi-imei-tmsi-capture") != true) issues.Add(new("identity_capture_required", "Registra la captura IMSI, IMEI y TMSI de la vigilancia."));
-                if (surveillance?.Methods?.Contains("uav-camera-feed") != true) issues.Add(new("uav_camera_required", "Registra la integración de cámara UAV para observación EO/IR."));
-                if (surveillance?.Methods?.Any(method => method is "precision-mapping" or "silent-call-df" or "target-api") != true) issues.Add(new("geolocation_method_required", "Registra un método de geolocalización o radiogoniometría."));
-                if (surveillance is null || !Deployments.Contains(surveillance.Deployment)) issues.Add(new("surveillance_deployment_required", "Indica el despliegue de vigilancia utilizado."));
-                if (surveillance is not null && (surveillance.Deployment is "uav" or "combined") && (surveillance.CoveredChannels is not { } coveredChannels || coveredChannels < 2)) issues.Add(new("uav_channels_required", "Registra al menos dos canales de cobertura para el despliegue UAV."));
-                if (surveillance is not null && surveillance.DuplicatedChannelConfiguration && (surveillance.CoveredChannels is not { } duplicatedChannels || duplicatedChannels < 4)) issues.Add(new("duplicated_channels_required", "La configuración duplicada requiere al menos cuatro canales de cobertura."));
-                if (surveillance is null || surveillance.ActiveDeviceCount is not { } activeDeviceCount || activeDeviceCount < 0) issues.Add(new("active_devices_required", "Registra el número de dispositivos móviles activos detectados."));
-                if (surveillance is null || !HumanActivities.Contains(surveillance.HumanActivity)) issues.Add(new("human_activity_required", "Clasifica la actividad humana observada."));
-                if (surveillance is null || surveillance.EnvironmentDecision != "clear-for-mitigation") issues.Add(new("environment_clearance_required", "La vigilancia debe certificar el entorno humano antes de pasar a mitigación."));
-                if (!data.Evidence.Any(e => e.Sensor == "EO/IR")) issues.Add(new("eo_ir_evidence_required", "Agrega la evidencia de observación EO/IR."));
-                if (!data.Evidence.Any(e => e.Sensor == "IMSI/IMEI/TMSI")) issues.Add(new("identity_capture_evidence_required", "Agrega la evidencia de captura IMSI, IMEI o TMSI."));
+                ValidateSurveillance(data, issues);
                 break;
             case "mitigation":
-                var mitigation = data.Mitigation;
-                if (mitigation is null || !mitigation.CoordinateReceived) issues.Add(new("coordinate_receipt_required", "Confirma la recepción de la coordenada exacta de VELES."));
-                if (mitigation is null || mitigation.Platform != "husky-route-clearance") issues.Add(new("mitigation_platform_required", "Indica la plataforma Husky de limpieza de ruta."));
-                if (mitigation is null || !ProtectionLevels.Contains(mitigation.ProtectionLevel)) issues.Add(new("protection_level_required", "Selecciona el nivel de protección STANAG 4569 utilizado."));
-                if (mitigation is null || !mitigation.PersonnelProtectionConfirmed || !mitigation.EquipmentProtectionConfirmed) issues.Add(new("protection_confirmation_required", "Confirma la protección de personal y equipo antes de la limpieza de ruta."));
-                if (mitigation is null || mitigation.DetectionAssets is not { } detectionAssetCount || detectionAssetCount < 2) issues.Add(new("detection_assets_required", "Registra al menos dos medios de detección para la limpieza de ruta."));
-                if (mitigation is null || mitigation.InterrogationAssets is not { } interrogationAssetCount || interrogationAssetCount < 1) issues.Add(new("interrogation_assets_required", "Registra al menos un medio de interrogación."));
-                if (mitigation is null || !mitigation.GprCoverageOverlap) issues.Add(new("gpr_overlap_required", "Confirma el traslape de cobertura GPR."));
-                if (mitigation is null || mitigation.SafetyMarginM is not { } safetyMargin || safetyMargin <= 0) issues.Add(new("safety_margin_required", "Registra los márgenes de seguridad del brazo de interrogación."));
-                if (mitigation is null || !mitigation.RemoteInterrogationCompleted) issues.Add(new("remote_interrogation_required", "Confirma la interrogación del objetivo a distancia segura."));
-                if (mitigation is null || string.IsNullOrWhiteSpace(mitigation.ArtifactType) || string.IsNullOrWhiteSpace(mitigation.Orientation) || string.IsNullOrWhiteSpace(mitigation.ActivationMechanism)) issues.Add(new("artifact_details_required", "Documenta tipo, orientación y mecanismo de activación antes de la entrega EOD."));
-                if (mitigation is null || string.IsNullOrWhiteSpace(mitigation.EodHandoffReference)) issues.Add(new("eod_handoff_required", "Agrega la referencia de entrega al operador EOD."));
-                if (mitigation is null || mitigation.NeutralizationResult != "neutralized") issues.Add(new("neutralization_required", "Registra la neutralización controlada del dispositivo."));
-                if (mitigation is null || !RouteResults.Contains(mitigation.RouteResult)) issues.Add(new("route_result_required", "Registra el resultado de apertura de ruta segura."));
-                if (mitigation is null || string.IsNullOrWhiteSpace(mitigation.TechintComposition) || string.IsNullOrWhiteSpace(mitigation.TechintManufacture) || string.IsNullOrWhiteSpace(mitigation.TechintSignature)) issues.Add(new("techint_details_required", "Documenta composición, manufactura y firma para TECHINT."));
-                if (mitigation is null || string.IsNullOrWhiteSpace(mitigation.CatalogFeedbackReference)) issues.Add(new("catalog_feedback_required", "Agrega la referencia de retroalimentación al catálogo de IA de VELES."));
-                foreach (var sensor in new[] { "GPR", "EOD", "TECHINT" }) if (!data.Evidence.Any(e => e.Sensor == sensor)) issues.Add(new("mitigation_evidence_required", $"Agrega la evidencia {sensor} de mitigación.", new Dictionary<string, object?> { ["sensor"] = sensor }));
+                ValidateMitigation(data, issues);
                 break;
         }
         return issues;
     }
+
+    private static void ValidateIndications(PhaseData data, List<ApiMessage> issues)
+    {
+        var indications = data.Indications;
+        if (string.IsNullOrWhiteSpace(data.Review.Baseline)) issues.Add(new("baseline_required", "Falta la referencia del levantamiento base."));
+        if (string.IsNullOrWhiteSpace(data.Review.Comparison)) issues.Add(new("comparison_required", "Falta la referencia del levantamiento de comparación."));
+        if (indications is null || indications.Platform != "if1200a") issues.Add(new("indications_platform_required", "Indica la plataforma Inspired Flight IF1200A."));
+        if (indications is null || !indications.BlueUasNdaaCompliant) issues.Add(new("platform_compliance_required", "Confirma el cumplimiento Blue UAS / NDAA de la plataforma."));
+        if (indications is null || indications.FlightDurationMin is not { } flightDuration || flightDuration <= 0 || flightDuration > 43) issues.Add(new("flight_duration_required", "Registra una duración de vuelo mayor que 0 y de hasta 43 minutos."));
+        if (indications is null || indications.LidarPointRate is not { } pointRate || pointRate < 640000) issues.Add(new("lidar_point_rate_required", "Registra una captura LiDAR de al menos 640,000 puntos por segundo."));
+        if (indications is null || indications.PayloadLb is not { } payload || payload <= 0 || payload > 19.1) issues.Add(new("payload_required", "Registra una carga útil mayor que 0 y de hasta 19.1 lb."));
+        if (indications is null || indications.MissionSpeedMph is not { } missionSpeed || missionSpeed <= 0 || missionSpeed > 56) issues.Add(new("mission_speed_required", "Registra una velocidad de misión mayor que 0 y de hasta 56 mph."));
+        if (indications is null || indications.WindKnots is not { } wind || wind < 0 || wind > 23) issues.Add(new("wind_speed_required", "Registra una resistencia de viento de hasta 23 nudos."));
+        if (indications is null || string.IsNullOrWhiteSpace(indications.TerrainModelReference)) issues.Add(new("terrain_model_required", "Agrega la referencia del modelo tridimensional denso del corredor."));
+        if (indications is null || !indications.DifferentialAnalysisCompleted) issues.Add(new("differential_analysis_required", "Confirma la ejecución del algoritmo diferencial contra la línea base."));
+        if (indications is null || indications.SurfaceVariationMm is not { } surfaceVariation || surfaceVariation <= 0) issues.Add(new("surface_variation_required", "Registra la variación milimétrica de superficie observada."));
+        if (indications is null || !indications.ActionableAlertGenerated) issues.Add(new("actionable_alert_required", "Confirma la generación de una alerta procesable de I&W."));
+        if (indications is null || !indications.PersonnelNotExposed) issues.Add(new("personnel_not_exposed_required", "Confirma que el levantamiento no expuso personal al área de riesgo."));
+        if (indications is null || !indications.CoordinateTransferredToVeles) issues.Add(new("coordinate_transfer_required", "Confirma la transferencia de la coordenada de anomalía a VELES."));
+        if (EventTime.Resolve(indications?.ObservedAt, indications?.EventTimeZone) is null) issues.Add(new("comparison_time_required", "Registra la fecha, hora y zona del sitio del levantamiento comparativo sin ambigüedad."));
+        if (indications is null || !IndicationSources.Contains(indications.CollectionSource)) issues.Add(new("indications_source_required", "Indica la fuente LiDAR del levantamiento de Fase 1."));
+        if (indications?.Signatures is null || indications.Signatures.Count == 0) issues.Add(new("indication_signature_required", "Selecciona al menos una firma de alteración del terreno observada."));
+        if (indications?.Signatures?.Contains("surface-removal") == true && (indications.DepressionDepthCm is not { } depth || depth < 5 || depth > 15)) issues.Add(new("depression_depth_required", "Para una depresión o remoción, registra una profundidad estimada entre 5 y 15 cm."));
+        if (string.IsNullOrWhiteSpace(data.TerrainNotes)) issues.Add(new("terrain_conditions_required", "Describe las condiciones base de topografía, vegetación y suelo."));
+        if (indications is null || string.IsNullOrWhiteSpace(indications.AlternativeCauses)) issues.Add(new("alternative_causes_required", "Documenta las causas naturales o actividades civiles consideradas para descartar un falso positivo."));
+        if (!data.Evidence.Any(e => e.Sensor == "LiDAR")) issues.Add(new("lidar_evidence_required", "Agrega la referencia de la nube de puntos o producto LiDAR que sustenta el indicio."));
+    }
+
+    private static void ValidateReconnaissance(PhaseData data, List<ApiMessage> issues)
+    {
+        var reconnaissance = data.Reconnaissance;
+        if (!new[] { "confirmed", "false-positive" }.Contains(data.Review.Finding)) issues.Add(new("finding_required", "El dictamen está pendiente o es inconcluso."));
+        foreach (var sensor in new[] { "GPR", "Magnetometría", "RGB", "IR" }) if (!data.Evidence.Any(e => e.Sensor == sensor)) issues.Add(new("veles_evidence_required", $"Agrega la evidencia {sensor} de VELES.", new Dictionary<string, object?> { ["sensor"] = sensor }));
+        if (reconnaissance is null || reconnaissance.MagneticReadingNt is not { } magneticReading || magneticReading < 10) issues.Add(new("magnetic_reading_required", "Registra una lectura magnetométrica de al menos 10 nT."));
+        if (reconnaissance is null || reconnaissance.GprDepthCm is not { } gprDepth || gprDepth <= 0 || gprDepth > 30) issues.Add(new("gpr_depth_required", "Registra la profundidad GPR observada, hasta 30 cm."));
+        if (reconnaissance is null || reconnaissance.RtkAccuracyCm is not { } rtkAccuracy || rtkAccuracy < 1 || rtkAccuracy > 3) issues.Add(new("rtk_accuracy_required", "Registra precisión RTK entre 1 y 3 cm."));
+        if (reconnaissance is null || reconnaissance.LocalizationAccuracyCm is not { } localizationAccuracy || localizationAccuracy <= 0 || localizationAccuracy > 5) issues.Add(new("localization_accuracy_required", "Registra la localización de la amenaza con precisión de hasta 5 cm."));
+        if (reconnaissance is null || !RiskLevels.Contains(reconnaissance.Probability) || !RiskLevels.Contains(reconnaissance.Priority)) issues.Add(new("risk_classification_required", "Clasifica la probabilidad y prioridad de la anomalía."));
+        if (reconnaissance is null || string.IsNullOrWhiteSpace(reconnaissance.GeoreferencedPointReference)) issues.Add(new("georeferenced_point_required", "Agrega la referencia del punto georreferenciado resultante."));
+        if (reconnaissance is null || string.IsNullOrWhiteSpace(reconnaissance.RiskMapReference)) issues.Add(new("risk_map_required", "Agrega la referencia del mapa de riesgo."));
+        if (reconnaissance is null || string.IsNullOrWhiteSpace(reconnaissance.AiClassificationReference)) issues.Add(new("ai_classification_required", "Agrega la referencia de clasificación IA de VELES."));
+        if (reconnaissance is null || !reconnaissance.FusionCompleted) issues.Add(new("sensor_fusion_required", "Confirma la fusión de GPR, magnetometría, RGB e infrarrojo térmico."));
+    }
+
+    private static void ValidateSurveillance(PhaseData data, List<ApiMessage> issues)
+    {
+        var surveillance = data.Surveillance;
+        if (surveillance is null
+            || EventTime.Resolve(surveillance.ObservationStartedAt, surveillance.EventTimeZone) is not { } start
+            || EventTime.Resolve(surveillance.ObservationEndedAt, surveillance.EventTimeZone) is not { } end
+            || start > end) issues.Add(new("surveillance_period_required", "Revisa la zona del sitio, el inicio y el cierre del periodo de vigilancia."));
+        if (surveillance?.RadioTechnologies is null || surveillance.RadioTechnologies.Count == 0) issues.Add(new("radio_technologies_required", "Indica las tecnologías móviles observadas: 2G, 3G, 4G o 5G."));
+        if (surveillance?.Methods?.Contains("imsi-imei-tmsi-capture") != true) issues.Add(new("identity_capture_required", "Registra la captura IMSI, IMEI y TMSI de la vigilancia."));
+        if (surveillance?.Methods?.Contains("uav-camera-feed") != true) issues.Add(new("uav_camera_required", "Registra la integración de cámara UAV para observación EO/IR."));
+        if (surveillance?.Methods?.Any(method => method is "precision-mapping" or "silent-call-df" or "target-api") != true) issues.Add(new("geolocation_method_required", "Registra un método de geolocalización o radiogoniometría."));
+        if (surveillance is null || !Deployments.Contains(surveillance.Deployment)) issues.Add(new("surveillance_deployment_required", "Indica el despliegue de vigilancia utilizado."));
+        if (surveillance is not null && (surveillance.Deployment is "uav" or "combined") && (surveillance.CoveredChannels is not { } coveredChannels || coveredChannels < 2)) issues.Add(new("uav_channels_required", "Registra al menos dos canales de cobertura para el despliegue UAV."));
+        if (surveillance is not null && surveillance.DuplicatedChannelConfiguration && (surveillance.CoveredChannels is not { } duplicatedChannels || duplicatedChannels < 4)) issues.Add(new("duplicated_channels_required", "La configuración duplicada requiere al menos cuatro canales de cobertura."));
+        if (surveillance is null || surveillance.ActiveDeviceCount is not { } activeDeviceCount || activeDeviceCount < 0) issues.Add(new("active_devices_required", "Registra el número de dispositivos móviles activos detectados."));
+        if (surveillance is null || !HumanActivities.Contains(surveillance.HumanActivity)) issues.Add(new("human_activity_required", "Clasifica la actividad humana observada."));
+        if (surveillance is null || surveillance.EnvironmentDecision != "clear-for-mitigation") issues.Add(new("environment_clearance_required", "La vigilancia debe certificar el entorno humano antes de pasar a mitigación."));
+        if (!data.Evidence.Any(e => e.Sensor == "EO/IR")) issues.Add(new("eo_ir_evidence_required", "Agrega la evidencia de observación EO/IR."));
+        if (!data.Evidence.Any(e => e.Sensor == "IMSI/IMEI/TMSI")) issues.Add(new("identity_capture_evidence_required", "Agrega la evidencia de captura IMSI, IMEI o TMSI."));
+    }
+
+    private static void ValidateMitigation(PhaseData data, List<ApiMessage> issues)
+    {
+        var mitigation = data.Mitigation;
+        if (mitigation is null || !mitigation.CoordinateReceived) issues.Add(new("coordinate_receipt_required", "Confirma la recepción de la coordenada exacta de VELES."));
+        if (mitigation is null || mitigation.Platform != "husky-route-clearance") issues.Add(new("mitigation_platform_required", "Indica la plataforma Husky de limpieza de ruta."));
+        if (mitigation is null || !ProtectionLevels.Contains(mitigation.ProtectionLevel)) issues.Add(new("protection_level_required", "Selecciona el nivel de protección STANAG 4569 utilizado."));
+        if (mitigation is null || !mitigation.PersonnelProtectionConfirmed || !mitigation.EquipmentProtectionConfirmed) issues.Add(new("protection_confirmation_required", "Confirma la protección de personal y equipo antes de la limpieza de ruta."));
+        if (mitigation is null || mitigation.DetectionAssets is not { } detectionAssetCount || detectionAssetCount < 2) issues.Add(new("detection_assets_required", "Registra al menos dos medios de detección para la limpieza de ruta."));
+        if (mitigation is null || mitigation.InterrogationAssets is not { } interrogationAssetCount || interrogationAssetCount < 1) issues.Add(new("interrogation_assets_required", "Registra al menos un medio de interrogación."));
+        if (mitigation is null || !mitigation.GprCoverageOverlap) issues.Add(new("gpr_overlap_required", "Confirma el traslape de cobertura GPR."));
+        if (mitigation is null || mitigation.SafetyMarginM is not { } safetyMargin || safetyMargin <= 0) issues.Add(new("safety_margin_required", "Registra los márgenes de seguridad del brazo de interrogación."));
+        if (mitigation is null || !mitigation.RemoteInterrogationCompleted) issues.Add(new("remote_interrogation_required", "Confirma la interrogación del objetivo a distancia segura."));
+        if (mitigation is null || string.IsNullOrWhiteSpace(mitigation.ArtifactType) || string.IsNullOrWhiteSpace(mitigation.Orientation) || string.IsNullOrWhiteSpace(mitigation.ActivationMechanism)) issues.Add(new("artifact_details_required", "Documenta tipo, orientación y mecanismo de activación antes de la entrega EOD."));
+        if (mitigation is null || string.IsNullOrWhiteSpace(mitigation.EodHandoffReference)) issues.Add(new("eod_handoff_required", "Agrega la referencia de entrega al operador EOD."));
+        if (mitigation is null || mitigation.NeutralizationResult != "neutralized") issues.Add(new("neutralization_required", "Registra la neutralización controlada del dispositivo."));
+        if (mitigation is null || !RouteResults.Contains(mitigation.RouteResult)) issues.Add(new("route_result_required", "Registra el resultado de apertura de ruta segura."));
+        if (mitigation is null || string.IsNullOrWhiteSpace(mitigation.TechintComposition) || string.IsNullOrWhiteSpace(mitigation.TechintManufacture) || string.IsNullOrWhiteSpace(mitigation.TechintSignature)) issues.Add(new("techint_details_required", "Documenta composición, manufactura y firma para TECHINT."));
+        if (mitigation is null || string.IsNullOrWhiteSpace(mitigation.CatalogFeedbackReference)) issues.Add(new("catalog_feedback_required", "Agrega la referencia de retroalimentación al catálogo de IA de VELES."));
+        foreach (var sensor in new[] { "GPR", "EOD", "TECHINT" }) if (!data.Evidence.Any(e => e.Sensor == sensor)) issues.Add(new("mitigation_evidence_required", $"Agrega la evidencia {sensor} de mitigación.", new Dictionary<string, object?> { ["sensor"] = sensor }));
+    }
+
 
     private static bool FiniteWithin(double? value, double minimum, double maximum) => value is null || (double.IsFinite(value.Value) && value.Value >= minimum && value.Value <= maximum);
     private static bool StringWithin(string? value, int maximum) => value is not null && value.Length <= maximum;

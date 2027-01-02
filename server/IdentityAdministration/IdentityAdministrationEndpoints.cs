@@ -130,7 +130,7 @@ public static class IdentityAdministrationEndpoints
         var validKey = IdentityCreationProtocol.TryParseIdempotencyKey(rawKey, out var idempotencyKey);
         if (!validKey)
             fieldErrors = new Dictionary<string, string[]>(fieldErrors, StringComparer.Ordinal)
-                { ["idempotencyKey"] = ["Se requiere un UUID v4 canónico en minúsculas."] };
+            { ["idempotencyKey"] = ["Se requiere un UUID v4 canónico en minúsculas."] };
         if (!validIntent || !validKey)
         {
             await RejectAsync(context, audit, IdentitySecurityActions.ValidationReject,
@@ -255,7 +255,7 @@ public static class IdentityAdministrationEndpoints
             if (document.RootElement.ValueKind != JsonValueKind.Object)
             {
                 fieldErrors = new Dictionary<string, string[]>(StringComparer.Ordinal)
-                    { ["body"] = ["El cuerpo debe ser un objeto JSON."] };
+                { ["body"] = ["El cuerpo debe ser un objeto JSON."] };
             }
             else
             {
@@ -273,7 +273,7 @@ public static class IdentityAdministrationEndpoints
                     var duplicateField = duplicateName is "role" or "isActive" or "expectedManagementVersion"
                         ? duplicateName : "body";
                     fieldErrors = new Dictionary<string, string[]>(StringComparer.Ordinal)
-                        { [duplicateField] = ["El campo JSON no puede aparecer más de una vez."] };
+                    { [duplicateField] = ["El campo JSON no puede aparecer más de una vez."] };
                 }
                 else
                 {
@@ -298,7 +298,7 @@ public static class IdentityAdministrationEndpoints
         catch (JsonException)
         {
             fieldErrors = new Dictionary<string, string[]>(StringComparer.Ordinal)
-                { ["body"] = ["El cuerpo JSON no es válido."] };
+            { ["body"] = ["El cuerpo JSON no es válido."] };
         }
 
         if (intent is null)

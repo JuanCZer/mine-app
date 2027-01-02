@@ -56,18 +56,27 @@ public static class AuthEndpoints
                 }
             }
 
-            var attempt = await authentication.AuthenticateAttemptAsync(request.Username, request.Password);
+            var attempt = await authentication.AuthenticateAttemptAsync(request.Username, request.Password, context.RequestAborted);
+            using var auditDeadline = new CancellationTokenSource(RuntimeIdentityStore.SecurityWriteTimeout);
             if (attempt.User is not { } user)
             {
-                await audit.WriteAsync(Audit(context, "auth.login", "rejected", null, "anonymous", attempt.AuditReason), context.RequestAborted);
+                await audit.WriteAsync(Audit(context, "auth.login", "rejected", null, "anonymous", attempt.AuditReason), auditDeadline.Token);
                 return Results.Unauthorized();
             }
-            var principal = await SessionAuthentication.PrincipalAsync(user, database, context.RequestAborted);
+            // The credential state may already have changed. Finish the role check and audit
+            // within the security deadline even when the client disconnects.
+            var principal = await SessionAuthentication.PrincipalAsync(user, database, auditDeadline.Token);
+            if (context.RequestAborted.IsCancellationRequested)
+            {
+                await audit.WriteAsync(Audit(context, "auth.login", "rejected", user.Id, user.Id.ToString(), "request_aborted"), auditDeadline.Token);
+                context.RequestAborted.ThrowIfCancellationRequested();
+            }
             try
             {
                 await context.SignInAsync(IdentityConstants.ApplicationScheme, principal,
                     new AuthenticationProperties { IsPersistent = false, AllowRefresh = false });
-                await audit.WriteAsync(Audit(context, "auth.login", "succeeded", user.Id, user.Id.ToString(), null), context.RequestAborted);
+                await audit.WriteAsync(Audit(context, "auth.login", "succeeded", user.Id, user.Id.ToString(), null), auditDeadline.Token);
+                context.RequestAborted.ThrowIfCancellationRequested();
             }
             catch
             {
@@ -508,8 +517,11 @@ public static class AuthEndpoints
     private static void IssueCsrf(HttpContext context, IAntiforgery antiforgery, IHostEnvironment environment)
     {
         var tokens = antiforgery.GetAndStoreTokens(context);
-        context.Response.Cookies.Append("XSRF-TOKEN", tokens.RequestToken!, new CookieOptions {
-            HttpOnly = false, Path = "/", SameSite = SameSiteMode.Lax,
+        context.Response.Cookies.Append("XSRF-TOKEN", tokens.RequestToken!, new CookieOptions
+        {
+            HttpOnly = false,
+            Path = "/",
+            SameSite = SameSiteMode.Lax,
             Secure = !(environment.IsDevelopment() || environment.IsEnvironment("Testing"))
         });
         context.Response.Headers.CacheControl = "no-store";

@@ -269,7 +269,8 @@ CREATE TABLE IF NOT EXISTS app.incidents (
     CONSTRAINT ck_incident_public_id CHECK (public_id = btrim(public_id) AND public_id <> ''),
     CONSTRAINT ck_incident_coordinates CHECK (
         (latitude IS NULL AND longitude IS NULL)
-        OR (latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180)
+        OR (latitude IS NOT NULL AND longitude IS NOT NULL
+            AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180)
     ),
     CONSTRAINT ck_incident_deletion CHECK (
         (deleted_at IS NULL AND deleted_by_user_id IS NULL)
@@ -328,23 +329,24 @@ CREATE TABLE IF NOT EXISTS app.phase_indications (
     platform_catalog_key text NOT NULL DEFAULT 'platforms' CHECK (platform_catalog_key = 'platforms'),
     platform_code text,
     blue_uas_ndaa_compliant boolean NOT NULL DEFAULT false,
-    flight_duration_min numeric(10,3),
-    lidar_point_rate numeric(18,3),
-    payload_lb numeric(10,3),
-    mission_speed_mph numeric(10,3),
-    wind_knots numeric(10,3),
+    flight_duration_min numeric,
+    lidar_point_rate numeric,
+    payload_lb numeric,
+    mission_speed_mph numeric,
+    wind_knots numeric,
     terrain_model_reference text NOT NULL DEFAULT '',
     differential_analysis_completed boolean NOT NULL DEFAULT false,
-    surface_variation_mm numeric(12,3),
+    surface_variation_mm numeric,
     actionable_alert_generated boolean NOT NULL DEFAULT false,
     personnel_not_exposed boolean NOT NULL DEFAULT false,
     coordinate_transferred_to_veles boolean NOT NULL DEFAULT false,
     observed_at timestamptz,
     observed_at_original text,
+    event_time_zone varchar(100),
     collection_source_catalog_key text NOT NULL DEFAULT 'indicationSources' CHECK (collection_source_catalog_key = 'indicationSources'),
     collection_source_code text,
     alternative_causes text NOT NULL DEFAULT '',
-    depression_depth_cm numeric(10,3),
+    depression_depth_cm numeric,
     CONSTRAINT fk_indication_phase FOREIGN KEY (phase_id, stage_code)
         REFERENCES app.incident_phases(id, stage_code) ON DELETE CASCADE,
     CONSTRAINT fk_indication_platform FOREIGN KEY (platform_catalog_key, platform_code)
@@ -365,10 +367,10 @@ CREATE TABLE IF NOT EXISTS app.phase_indications (
 CREATE TABLE IF NOT EXISTS app.phase_reconnaissance (
     phase_id uuid PRIMARY KEY,
     stage_code text NOT NULL DEFAULT 'reconnaissance' CHECK (stage_code = 'reconnaissance'),
-    magnetic_reading_nt numeric(14,3),
-    gpr_depth_cm numeric(10,3),
-    rtk_accuracy_cm numeric(10,3),
-    localization_accuracy_cm numeric(10,3),
+    magnetic_reading_nt numeric,
+    gpr_depth_cm numeric,
+    rtk_accuracy_cm numeric,
+    localization_accuracy_cm numeric,
     probability_catalog_key text NOT NULL DEFAULT 'riskLevels' CHECK (probability_catalog_key = 'riskLevels'),
     probability_code text,
     priority_catalog_key text NOT NULL DEFAULT 'riskLevels' CHECK (priority_catalog_key = 'riskLevels'),
@@ -396,6 +398,7 @@ CREATE TABLE IF NOT EXISTS app.phase_surveillance (
     stage_code text NOT NULL DEFAULT 'surveillance' CHECK (stage_code = 'surveillance'),
     observation_started_at timestamptz,
     observation_started_at_original text,
+    event_time_zone varchar(100),
     observation_ended_at timestamptz,
     observation_ended_at_original text,
     deployment_catalog_key text NOT NULL DEFAULT 'surveillanceDeployments' CHECK (deployment_catalog_key = 'surveillanceDeployments'),
@@ -437,7 +440,7 @@ CREATE TABLE IF NOT EXISTS app.phase_mitigation (
     detection_assets integer,
     interrogation_assets integer,
     gpr_coverage_overlap boolean NOT NULL DEFAULT false,
-    safety_margin_m numeric(12,3),
+    safety_margin_m numeric,
     remote_interrogation_completed boolean NOT NULL DEFAULT false,
     artifact_type text NOT NULL DEFAULT '',
     orientation text NOT NULL DEFAULT '',
@@ -1301,6 +1304,77 @@ GRANT USAGE, SELECT ON SEQUENCE public."AspNetUserClaims_Id_seq", public."AspNet
 -- Canonical application roles are seeded above. No default account,
 -- password, or user-role assignment is seeded by this SQL.
 
+-- A locking SELECT needs UPDATE on one column. Only the non-login owner
+-- holds that privilege. The application may execute this fixed query only.
+DO $catalog_lock_preflight$
+DECLARE
+    v_owner oid;
+    v_function oid := pg_catalog.to_regprocedure('app.lock_catalog_option(text,text,text)');
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'gds_catalog_lock_owner') THEN
+        CREATE ROLE gds_catalog_lock_owner NOLOGIN NOINHERIT;
+    END IF;
+    SELECT oid INTO STRICT v_owner FROM pg_catalog.pg_roles
+    WHERE rolname = 'gds_catalog_lock_owner'
+      AND NOT (rolcanlogin OR rolinherit OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls);
+    IF EXISTS (SELECT FROM pg_catalog.pg_auth_members
+               WHERE member = v_owner OR roleid = v_owner)
+       OR pg_catalog.has_schema_privilege(v_owner, 'app', 'CREATE') THEN
+        RAISE EXCEPTION 'catalog_lock_owner_not_isolated';
+    END IF;
+    IF v_function IS NOT NULL AND (
+        (SELECT proowner FROM pg_catalog.pg_proc WHERE oid = v_function) <> v_owner
+        OR EXISTS (
+            SELECT FROM pg_catalog.pg_proc AS p
+            CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) AS a
+            WHERE p.oid = v_function AND a.grantee <> v_owner
+              AND (a.grantee <> 'gds_app_runtime'::pg_catalog.regrole OR a.is_grantable)
+        )) THEN
+        RAISE EXCEPTION 'catalog_lock_existing_owner_or_acl_untrusted';
+    END IF;
+END;
+$catalog_lock_preflight$;
+
+GRANT USAGE ON SCHEMA app TO gds_catalog_lock_owner;
+GRANT SELECT (catalog_key, id, code, label, sort_order, is_active, version, stage_codes),
+    UPDATE (version) ON app.catalog_options TO gds_catalog_lock_owner;
+
+CREATE OR REPLACE FUNCTION app.lock_catalog_option(p_key text, p_code text, p_stage text)
+RETURNS TABLE (id uuid, code text, label text, sort_order integer, is_active boolean, version bigint, stage_codes text[])
+LANGUAGE sql VOLATILE SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $catalog_lock$
+    SELECT c.id, c.code, c.label, c.sort_order, c.is_active, c.version, c.stage_codes
+    FROM app.catalog_options AS c
+    WHERE c.catalog_key = p_key AND c.code = p_code
+      AND (cardinality(c.stage_codes) = 0 OR p_stage = ANY(c.stage_codes))
+    FOR SHARE OF c
+$catalog_lock$;
+
+ALTER FUNCTION app.lock_catalog_option(text, text, text) OWNER TO gds_catalog_lock_owner;
+REVOKE ALL ON FUNCTION app.lock_catalog_option(text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.lock_catalog_option(text, text, text) TO gds_app_runtime;
+
+DO $catalog_lock_verify$
+DECLARE
+    v_function oid := 'app.lock_catalog_option(text,text,text)'::pg_catalog.regprocedure;
+BEGIN
+    IF NOT pg_catalog.has_function_privilege('gds_app_runtime', v_function, 'EXECUTE')
+       OR EXISTS (
+           SELECT FROM pg_catalog.pg_proc AS p
+           CROSS JOIN LATERAL pg_catalog.aclexplode(p.proacl) AS a
+           WHERE p.oid = v_function AND a.grantee <> p.proowner
+             AND (a.grantee <> 'gds_app_runtime'::pg_catalog.regrole OR a.is_grantable)
+       ) OR EXISTS (
+           SELECT FROM pg_catalog.pg_partition_tree('app.catalog_options') AS t
+           WHERE pg_catalog.has_any_column_privilege('gds_app_runtime', t.relid, 'UPDATE,INSERT')
+              OR pg_catalog.has_table_privilege('gds_app_runtime', t.relid, 'DELETE,TRUNCATE')
+       ) THEN
+        RAISE EXCEPTION 'catalog_lock_unexpected_privileges';
+    END IF;
+END;
+$catalog_lock_verify$;
+
 -- =====================================================================
 -- 9. Schema integrity checks
 -- The following result sets must be empty.
@@ -2160,6 +2234,36 @@ WHERE c.column_name IS NULL OR c.data_type <> expected.data_type
    OR c.is_nullable <> expected.is_nullable
    OR c.column_default IS DISTINCT FROM expected.column_default;
 
+-- Compare NOT NULL by column across versions, independently of generated constraint names.
+WITH expected(table_name, column_name) AS (VALUES
+    ('identity_idempotency_receipts', 'key_sha256'),
+    ('identity_idempotency_receipts', 'actor_user_id'),
+    ('identity_idempotency_receipts', 'payload_sha256'),
+    ('identity_idempotency_receipts', 'user_id'),
+    ('identity_idempotency_receipts', 'created_at'),
+    ('identity_idempotency_receipts', 'expires_at'),
+    ('identity_rate_limit_key_state', 'key_id'),
+    ('identity_rate_limit_key_state', 'state'),
+    ('identity_rate_limit_key_state', 'changed_at'),
+    ('identity_rate_limits', 'key_id'),
+    ('identity_rate_limits', 'bucket_hmac'),
+    ('identity_rate_limits', 'window_started_at'),
+    ('identity_rate_limits', 'window_ends_at'),
+    ('identity_rate_limits', 'attempt_count'),
+    ('identity_rate_limits', 'expires_at')
+), actual AS (
+    SELECT r.relname::text AS table_name, a.attname::text AS column_name
+    FROM pg_catalog.pg_attribute a
+    JOIN pg_catalog.pg_class r ON r.oid = a.attrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace
+    WHERE n.nspname = 'app' AND r.relname IN (SELECT table_name FROM expected)
+      AND a.attnum > 0 AND NOT a.attisdropped AND a.attnotnull
+)
+SELECT 'identity_problem:identity_columns' AS report,
+       pg_catalog.format('app.%I.%I', table_name, column_name) AS detail
+FROM expected FULL JOIN actual USING (table_name, column_name)
+WHERE expected.column_name IS NULL OR actual.column_name IS NULL;
+
 SELECT 'identity_problem:identity_tables' AS report, expected.table_name AS detail
 FROM (VALUES ('identity_idempotency_receipts'), ('identity_rate_limit_key_state'),
              ('identity_rate_limits')) expected(table_name)
@@ -2339,6 +2443,9 @@ WITH expected(
         'CHECK|key_id::text ~ ''^[a-z0-9][a-z0-9._-]{0,63}$''::text', false, false, true),
     ('app', 'identity_rate_limit_key_state', 'identity_rate_limit_key_state_state_check', 'c',
         'CHECK|state = ANY (ARRAY[''accepted''::text, ''active''::text, ''retained''::text, ''retired''::text])', false, false, true),
+    -- Constraint triggers have no column definition. The trigger report verifies events and function.
+    ('app', 'identity_rate_limit_key_state', 'trg_identity_rate_limit_active_key', 't',
+        NULL, true, true, true),
     ('app', 'identity_rate_limits', 'identity_rate_limits_pkey', 'p',
         'PRIMARY KEY|key_id,bucket_hmac,window_started_at', false, false, true),
     ('app', 'identity_rate_limits', 'identity_rate_limits_key_id_fkey', 'f',
@@ -2398,7 +2505,9 @@ actual AS (
     ) target_columns ON true
     WHERE (relation_namespace.nspname = 'app'
            AND relation.relname IN ('identity_idempotency_receipts',
-                                    'identity_rate_limit_key_state', 'identity_rate_limits'))
+                                    'identity_rate_limit_key_state', 'identity_rate_limits')
+           -- PostgreSQL 18 also lists NOT NULL here. Keep reporting unvalidated constraints.
+           AND (constraint_object.contype <> 'n' OR NOT constraint_object.convalidated))
        OR (relation_namespace.nspname = 'public' AND relation.relname = 'AspNetUsers'
            AND constraint_object.conname = 'AspNetUsers_ManagementVersion_check')
        OR (relation_namespace.nspname = 'public' AND relation.relname = 'AspNetUserRoles'

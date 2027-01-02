@@ -17,6 +17,21 @@ SPEC.loader.exec_module(runner)
 
 
 class Objective4PostgresRunnerTests(unittest.TestCase):
+    def test_restart_reloads_the_loopback_port_without_recreating_users(self):
+        db = runner.DisposablePostgres("docker")
+        with patch.object(db, "_wait_healthy"), patch.object(db, "_bootstrap_logins") as bootstrap, \
+                patch.object(db, "docker_run") as docker:
+            docker.return_value.stdout = "127.0.0.1:32774\n"
+            db.restart()
+            bootstrap.assert_not_called()
+            for connection in (db.runtime_connection_string, db.identity_connection_string,
+                               db.deployer_connection_string):
+                self.assertTrue(";Port=32774;" in connection)
+            for invalid in ("0.0.0.0:32775", "127.0.0.1:0", "127.0.0.1:65536"):
+                docker.return_value.stdout = invalid
+                with self.assertRaises(runner.RunnerError):
+                    db.restart()
+
     def test_cli_rejects_every_argument_without_echoing_it(self):
         supplied = "postgresql://admin:top-secret@remote/production"
 
@@ -162,9 +177,10 @@ class Objective4PostgresRunnerTests(unittest.TestCase):
         )
         removed = subprocess.CompletedProcess([], 0, container.container_id, "")
 
-        with patch.object(runner.subprocess, "run", side_effect=[inspected, removed]):
+        with patch.object(runner.subprocess, "run", side_effect=[inspected, removed]) as command:
             container.cleanup()
 
+        self.assertEqual(command.call_args.args[0][1:], ["rm", "--force", "--volumes", removed.stdout])
         self.assertFalse(container.started)
 
     def test_postgres_image_is_fixed_to_the_multi_arch_index_digest(self):

@@ -678,6 +678,8 @@ public sealed class PostgresLegacyImportSink : ILegacyImportSink
 
         var latitude = Number(root, notes ? "altitude" : "latitude");
         var longitude = Number(root, "longitude");
+        if (latitude.HasValue != longitude.HasValue)
+            throw new InvalidDataException("No se puede importar un par de coordenadas incompleto.");
         var createdAt = Instant(root, "createdAt", record.ResolvedTimeZoneId) ?? DateTimeOffset.UtcNow;
         var updatedAt = Instant(root, "updatedAt", record.ResolvedTimeZoneId) ?? createdAt;
         var revision = Integer(root, "revision") ?? 0;

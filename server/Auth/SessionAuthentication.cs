@@ -103,7 +103,8 @@ public static class SessionAuthentication
     {
         var roles = await (from membership in database.UserRoles
                            join role in database.Roles on membership.RoleId equals role.Id
-                           where membership.UserId == user.Id select role.Name!).ToListAsync(cancellationToken);
+                           where membership.UserId == user.Id
+                           select role.Name!).ToListAsync(cancellationToken);
         if (roles.Count != 1 || roles[0] is not { } canonicalRole || !CanonicalRoles.Contains(canonicalRole))
             throw new UnauthorizedAccessException("La cuenta no tiene una asignación de rol válida.");
         var claims = new List<Claim> {

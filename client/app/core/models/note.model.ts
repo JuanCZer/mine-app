@@ -15,3 +15,14 @@ export interface Note {
 export type NoteInput = Pick<Note, 'title' | 'content' | 'state' | 'altitude' | 'longitude'> & {
   expectedRevision?: number;
 };
+
+export type NoteSummary = Pick<
+  Note,
+  'id' | 'title' | 'content' | 'altitude' | 'longitude' | 'updatedAt'
+> &
+  Pick<NoteWorkflow, 'status' | 'currentStage'> & { state: string | null };
+
+export interface NotePage {
+  items: NoteSummary[];
+  nextCursor: string | null;
+}

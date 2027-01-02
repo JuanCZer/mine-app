@@ -1,9 +1,16 @@
 <main class="login-page">
   <section class="welcome">
-    <a class="brand" href="/"><span>{{ dictionary.account.brandMark }}</span><strong>{{ dictionary.account.brandName }}</strong></a>
+    <a class="brand" href="/"
+      ><span>{{ dictionary.account.brandMark }}</span
+      ><strong>{{ dictionary.account.brandName }}</strong></a
+    >
     <div class="message">
       <small>{{ dictionary.account.system }}</small>
-      <h1>{{ dictionary.account.register }}<br />{{ dictionary.account.analyze }}<br /><em>{{ dictionary.account.validate }}</em></h1>
+      <h1>
+        {{ dictionary.account.register }}<br />{{ dictionary.account.analyze }}<br /><em>{{
+          dictionary.account.validate
+        }}</em>
+      </h1>
       <p>{{ dictionary.account.loginDescription }}</p>
     </div>
     <p class="quote">{{ dictionary.account.loginQuote }}</p>
@@ -11,9 +18,25 @@
   <section class="form-side">
     <form [formGroup]="form" (ngSubmit)="submit()">
       <div class="language-selector" role="group" [attr.aria-label]="dictionary.account.language">
-          <button type="button" data-language="en" [attr.aria-pressed]="i18n.language() === 'en'" [attr.aria-label]="dictionary.account.chooseEnglish" (click)="i18n.setLanguage('en')">{{ dictionary.account.english }}</button>
-          <button type="button" data-language="es" [attr.aria-pressed]="i18n.language() === 'es'" [attr.aria-label]="dictionary.account.chooseSpanish" (click)="i18n.setLanguage('es')">{{ dictionary.account.spanish }}</button>
-        </div>
+        <button
+          type="button"
+          data-language="en"
+          [attr.aria-pressed]="i18n.language() === 'en'"
+          [attr.aria-label]="dictionary.account.chooseEnglish"
+          (click)="i18n.setLanguage('en')"
+        >
+          {{ dictionary.account.english }}
+        </button>
+        <button
+          type="button"
+          data-language="es"
+          [attr.aria-pressed]="i18n.language() === 'es'"
+          [attr.aria-label]="dictionary.account.chooseSpanish"
+          (click)="i18n.setLanguage('es')"
+        >
+          {{ dictionary.account.spanish }}
+        </button>
+      </div>
       <div class="form-heading">
         <span>{{ dictionary.account.controlledAccess }}</span>
         <h2>{{ dictionary.account.signIn }}</h2>
@@ -46,7 +69,8 @@
         <p class="error" role="alert">{{ error() }}</p>
       }
       <button class="submit" [disabled]="loading()" type="submit">
-        {{ loading() ? dictionary.account.signingIn : dictionary.account.accessSystem }} <span aria-hidden="true">→</span>
+        {{ loading() ? dictionary.account.signingIn : dictionary.account.accessSystem }}
+        <span aria-hidden="true">→</span>
       </button>
     </form>
   </section>

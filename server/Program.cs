@@ -1,5 +1,3 @@
-using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Notes.Api;
 using Notes.Api.Auth;
@@ -14,30 +12,15 @@ using Notes.Api.Swagger;
 var provisioning = args.FirstOrDefault() == "provision-user";
 var commandArgs = provisioning ? args.Skip(1).ToArray() : args;
 var bootstrap = provisioning && commandArgs.Contains("--bootstrap", StringComparer.Ordinal);
-var builder = WebApplication.CreateBuilder(provisioning && !bootstrap ? [] : args);
+var builder = WebApplication.CreateBuilder(provisioning ? [] : args);
 if (provisioning) builder.Logging.ClearProviders();
-if (provisioning && bootstrap)
+if (bootstrap)
 {
-    var bootstrapDataSource = IdentityBootstrapConnectionFactory.CreateFromEnvironment(builder.Environment);
-    builder.Services.AddDbContext<ApplicationIdentityDbContext>(options => options.UseNpgsql(bootstrapDataSource));
-    builder.Services.AddIdentityCore<ApplicationUser>(options =>
-    {
-        options.Stores.SchemaVersion = IdentitySchemaVersions.Version1;
-        options.Stores.MaxLengthForKeys = 128;
-        options.Lockout.AllowedForNewUsers = true;
-        options.Lockout.MaxFailedAccessAttempts = 5;
-        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
-        options.Password.RequiredLength = 15;
-        options.Password.RequireDigit = false;
-        options.Password.RequireLowercase = false;
-        options.Password.RequireUppercase = false;
-        options.Password.RequireNonAlphanumeric = false;
-    }).AddRoles<IdentityRole<Guid>>().AddEntityFrameworkStores<ApplicationIdentityDbContext>();
-    builder.Services.Configure<PasswordHasherOptions>(options =>
-    {
-        options.CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV3;
-        options.IterationCount = 210_000;
-    });
+    builder.Services.AddSingleton(services =>
+        IdentityBootstrapConnectionFactory.CreateFromEnvironment(services.GetRequiredService<IHostEnvironment>()));
+    builder.Services.AddDbContext<ApplicationIdentityDbContext>((services, options) =>
+        options.UseNpgsql(services.GetRequiredService<Npgsql.NpgsqlDataSource>()));
+    builder.Services.AddIdentityPolicy();
     builder.Services.AddScoped<ProvisionUserCommand>();
 }
 else
@@ -45,16 +28,30 @@ else
     builder.Services.AddSingleton<PostgresDataSources>();
     builder.Services.AddPersistedIdentity();
 }
-if (!provisioning) builder.Services.AddSessionAuthentication(builder.Configuration, builder.Environment);
-if (!provisioning || !bootstrap)
+if (provisioning)
 {
-    builder.AddHttpSecurity();
-    builder.AddApplicationCors();
+    try
+    {
+        await using var cli = builder.Build();
+        if (!bootstrap) _ = cli.Services.GetRequiredService<PostgresDataSources>();
+        await using var scope = cli.Services.CreateAsyncScope();
+        var command = scope.ServiceProvider.GetRequiredService<ProvisionUserCommand>();
+        Environment.ExitCode = await command.RunAsync(commandArgs, Console.In, Console.Out);
+    }
+    catch (Exception)
+    {
+        Console.Error.WriteLine("No se pudo aprovisionar la cuenta. Revise conexión, esquema y permisos administrativos.");
+        Environment.ExitCode = 1;
+    }
+    return;
 }
-if (!provisioning && builder.Environment.IsDevelopment())
+
+builder.Services.AddSessionAuthentication(builder.Configuration, builder.Environment);
+builder.AddHttpSecurity();
+builder.AddApplicationCors();
+if (builder.Environment.IsDevelopment())
     builder.Services.AddDevelopmentSwagger();
-if (!provisioning || !bootstrap)
-    builder.WebHost.UseUrls(builder.Configuration["urls"] ?? "http://localhost:5068");
+builder.WebHost.UseUrls(builder.Configuration["urls"] ?? "http://localhost:5068");
 var catalogProvider = builder.Configuration["Catalogs:Provider"] ?? "PostgreSql";
 if (string.Equals(catalogProvider, "InMemory", StringComparison.OrdinalIgnoreCase))
 {
@@ -91,32 +88,8 @@ else
     throw new InvalidOperationException("Notes:Provider must be PostgreSql or Json.");
 }
 var app = builder.Build();
-// Validate transport policy before serving requests or running an administrative command.
+// Validate transport policy before serving requests.
 // Construction creates shared pools but does not open a physical connection.
-if (provisioning)
-{
-    try
-    {
-        if (bootstrap)
-        {
-            await using var adminScope = app.Services.CreateAsyncScope();
-            var command = adminScope.ServiceProvider.GetRequiredService<ProvisionUserCommand>();
-            Environment.ExitCode = await command.RunAsync(commandArgs.Where(arg => !string.Equals(arg, "--bootstrap", StringComparison.Ordinal)).ToArray(), Console.In, Console.Out);
-            return;
-        }
-
-        _ = app.Services.GetRequiredService<PostgresDataSources>();
-        await using var runtimeScope = app.Services.CreateAsyncScope();
-        Environment.ExitCode = await runtimeScope.ServiceProvider.GetRequiredService<ProvisionUserCommand>()
-            .RunAsync(commandArgs, Console.In, Console.Out);
-    }
-    catch (Exception)
-    {
-        Console.Error.WriteLine("No se pudo aprovisionar la cuenta. Revise conexión, esquema y permisos administrativos.");
-        Environment.ExitCode = 1;
-    }
-    return;
-}
 var dataSources = app.Services.GetRequiredService<PostgresDataSources>();
 _ = IdentitySecurityStartupValidator.Validate(builder.Configuration, dataSources);
 app.UseHttpSecurity();
@@ -128,7 +101,10 @@ if (serveSpa)
         && !context.Request.Path.StartsWithSegments("/swagger"), branch => branch.UseStaticFiles());
 }
 // Keep infrastructure details, connection strings and credential material out of HTTP responses.
-app.Use(async (context, next) => {
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api"))
+        context.Response.Headers["X-Correlation-ID"] = context.TraceIdentifier;
     if (context.Request.Path.StartsWithSegments("/api/auth")
         || context.Request.Path.StartsWithSegments("/api/admin"))
         IdentityHttpResults.NoStore(context.Response);
@@ -139,17 +115,34 @@ app.Use(async (context, next) => {
             await IdentityHttpResults.WriteErrorAsync(context, StatusCodes.Status401Unauthorized,
                 "authentication_required", "Se requiere una sesión activa.");
     }
-    catch (BadHttpRequestException error) when (!context.Response.HasStarted) {
+    catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+    {
+        // Kestrel owns the disconnected request. Never attempt to write a 503 to it.
+        throw;
+    }
+    catch (BadHttpRequestException error) when (!context.Response.HasStarted)
+    {
         await IdentityHttpResults.WriteErrorAsync(context, error.StatusCode,
             "validation_failed", "Solicitud inválida.");
     }
-    catch (UnauthorizedAccessException) when (!context.Response.HasStarted) {
+    catch (UnauthorizedAccessException) when (!context.Response.HasStarted)
+    {
         await IdentityHttpResults.WriteErrorAsync(context, StatusCodes.Status401Unauthorized,
             "authentication_required", "Se requiere una sesión activa.");
     }
-    catch (Exception) when (!context.Response.HasStarted) {
+    catch (Exception failure) when (!context.Response.HasStarted)
+    {
+        var operation = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "unmatched";
+        var category = failure switch
+        {
+            TimeoutException or OperationCanceledException => "timeout",
+            Npgsql.NpgsqlException or IOException or AuthenticationAuditUnavailableException => "storage",
+            _ => "unexpected"
+        };
+        app.Logger.LogError("API operation failed {Operation} {Category} {StatusCode} {TraceId}",
+            operation, category, StatusCodes.Status503ServiceUnavailable, context.TraceIdentifier);
         await IdentityHttpResults.WriteErrorAsync(context, StatusCodes.Status503ServiceUnavailable,
-            "service_unavailable", "El servicio no está disponible temporalmente.");
+            "service_unavailable", "El servicio no está disponible temporalmente.", traceId: context.TraceIdentifier);
     }
 });
 if (app.Environment.IsDevelopment())
@@ -176,15 +169,29 @@ app.UseRateLimiter();
 app.MapGet("/api/health", async (HttpContext context) =>
 {
     IdentityReadinessResult result;
+    var failure = "identity_readiness_unavailable";
+    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+    deadline.CancelAfter(TimeSpan.FromSeconds(5));
     try
     {
         var readiness = context.RequestServices.GetRequiredService<IIdentityReadiness>();
-        result = await readiness.CheckAsync(context.RequestAborted);
+        result = await readiness.CheckAsync(deadline.Token);
+        if (result.IsReady && string.Equals(noteProvider, "PostgreSql", StringComparison.OrdinalIgnoreCase))
+        {
+            failure = "incident_schema_unavailable";
+            if (!await IncidentReadiness.CheckAsync(dataSources.Primary, deadline.Token))
+                result = new(false, failure, Array.Empty<string>());
+        }
+        if (result.IsReady && string.Equals(catalogProvider, "PostgreSql", StringComparison.OrdinalIgnoreCase))
+        {
+            failure = "catalog_unavailable";
+            await PostgresCatalogRepository.CheckReadinessAsync(dataSources.Catalogs, deadline.Token);
+        }
     }
     catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { throw; }
     catch (Exception)
     {
-        result = new(false, "identity_readiness_unavailable", Array.Empty<string>());
+        result = new(false, failure, Array.Empty<string>());
     }
     return result.IsReady
         ? Results.Ok(new { status = "ok" })
@@ -197,26 +204,38 @@ app.MapMapEndpoints();
 
 var notes = app.MapGroup("/api/notes").RequireAuthorization();
 notes.AddEndpointFilter<CsrfFilter>();
-notes.AddEndpointFilter(async (context, next) => {
+notes.AddEndpointFilter(async (context, next) =>
+{
     try { return await next(context); }
     catch (WorkflowException error) { return Results.Json(new { error = error.Message, code = error.Code, parameters = error.Parameters, issues = error.Issues, issueDetails = error.IssueDetails }, statusCode: error.StatusCode); }
     catch (CatalogUnavailableException) { return Results.Json(new { error = "El servicio de catálogos no está disponible temporalmente.", code = "catalog_unavailable" }, statusCode: StatusCodes.Status503ServiceUnavailable); }
     catch (NoteRepositoryUnavailableException) { return Results.Json(new { error = "El servicio de incidencias no está disponible temporalmente.", code = "incident_service_unavailable" }, statusCode: StatusCodes.Status503ServiceUnavailable); }
 });
 notes.MapGet("/", async (HttpContext context, INoteRepository store) => Results.Ok(await store.List(CurrentUser.GetRequiredId(context.User).ToString(), context.RequestAborted)));
-notes.MapGet("/{id}", async (string id, HttpContext context, INoteRepository store) => {
+notes.MapGet("/summaries/page", async (HttpContext context, INoteRepository store, string? q, int? limit, string? after) =>
+{
+    if (limit is < 1 or > 500 || q is { Length: > 256 } || q?.Contains('\0') == true)
+        return Results.BadRequest(new { code = "invalid_request", error = "Filtro o límite inválido." });
+    var page = await store.Summaries(CurrentUser.GetRequiredId(context.User).ToString(),
+        q?.Trim() ?? "", limit ?? 100, NoteCursor.Decode(after), context.RequestAborted);
+    return Results.Ok(page);
+});
+notes.MapGet("/{id}", async (string id, HttpContext context, INoteRepository store) =>
+{
     var note = await store.Get(CurrentUser.GetRequiredId(context.User).ToString(), id, context.RequestAborted);
     return note is null ? Results.NotFound(new { error = "La incidencia no existe.", code = "incident_not_found" }) : Results.Ok(note);
 });
-notes.MapPost("/", async (HttpContext context, INoteRepository store, NoteInput input) => Invalid(input) is { } error ? Results.BadRequest(new { error = error.Text, code = error.Code, parameters = error.Parameters }) : Results.Ok(await store.Create(CurrentUser.GetRequiredId(context.User).ToString(), input, context.RequestAborted)));
-notes.MapPut("/{id}", async (string id, HttpContext context, INoteRepository store, NoteInput input) => { if (Invalid(input) is { } error) return Results.BadRequest(new { error = error.Text, code = error.Code, parameters = error.Parameters }); var note = await store.Update(CurrentUser.GetRequiredId(context.User).ToString(), id, input, context.RequestAborted); return note is null ? Results.NotFound(new { error = "La incidencia no existe.", code = "incident_not_found" }) : Results.Ok(note); });
-notes.MapDelete("/{id}", async (string id, int expectedRevision, HttpContext context, INoteRepository store) => await store.Delete(CurrentUser.GetRequiredId(context.User).ToString(), id, expectedRevision, context.RequestAborted) ? Results.NoContent() : Results.NotFound(new { error = "La incidencia no existe.", code = "incident_not_found" }));
-notes.MapPut("/{id}/phases/{stage}", async (string id, string stage, SavePhaseRequest request, HttpContext context, INoteRepository store) => {
-    var note = await store.SavePhase(CurrentUser.GetRequiredId(context.User).ToString(), id, stage, request, context.RequestAborted);
+notes.MapPost("/", async (HttpContext context, INoteRepository store, NoteInput input) => Invalid(input) is { } error ? Results.BadRequest(new { error = error.Text, code = error.Code, parameters = error.Parameters }) : Results.Ok(await store.Create(CurrentUser.GetRequiredId(context.User).ToString(), input, context.RequestAborted, context.TraceIdentifier)));
+notes.MapPut("/{id}", async (string id, HttpContext context, INoteRepository store, NoteInput input) => { if (Invalid(input) is { } error) return Results.BadRequest(new { error = error.Text, code = error.Code, parameters = error.Parameters }); var note = await store.Update(CurrentUser.GetRequiredId(context.User).ToString(), id, input, context.RequestAborted, context.TraceIdentifier); return note is null ? Results.NotFound(new { error = "La incidencia no existe.", code = "incident_not_found" }) : Results.Ok(note); });
+notes.MapDelete("/{id}", async (string id, int expectedRevision, HttpContext context, INoteRepository store) => await store.Delete(CurrentUser.GetRequiredId(context.User).ToString(), id, expectedRevision, context.RequestAborted, context.TraceIdentifier) ? Results.NoContent() : Results.NotFound(new { error = "La incidencia no existe.", code = "incident_not_found" }));
+notes.MapPut("/{id}/phases/{stage}", async (string id, string stage, SavePhaseRequest request, HttpContext context, INoteRepository store) =>
+{
+    var note = await store.SavePhase(CurrentUser.GetRequiredId(context.User).ToString(), id, stage, request, context.RequestAborted, context.TraceIdentifier);
     return note is null ? Results.NotFound(new { error = "La incidencia no existe.", code = "incident_not_found" }) : Results.Ok(note);
 });
-notes.MapPost("/{id}/phases/{stage}/validate", async (string id, string stage, ValidatePhaseRequest request, HttpContext context, INoteRepository store) => {
-    var note = await store.ValidatePhase(CurrentUser.GetRequiredId(context.User).ToString(), id, stage, request, context.RequestAborted);
+notes.MapPost("/{id}/phases/{stage}/validate", async (string id, string stage, ValidatePhaseRequest request, HttpContext context, INoteRepository store) =>
+{
+    var note = await store.ValidatePhase(CurrentUser.GetRequiredId(context.User).ToString(), id, stage, request, context.RequestAborted, context.TraceIdentifier);
     return note is null ? Results.NotFound(new { error = "La incidencia no existe.", code = "incident_not_found" }) : Results.Ok(note);
 }).RequireAuthorization("CanValidatePhase");
 if (serveSpa)

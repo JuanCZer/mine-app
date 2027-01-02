@@ -1,3 +1,5 @@
+import { phaseLimits, withinLimits } from './phase-number';
+import { resolveEventTime } from './event-time';
 import { es as esWorkflow, WorkflowDictionary } from '../i18n/workflow-dictionary';
 import {
   CaseEvent,
@@ -28,6 +30,7 @@ export interface IndicationIntake {
   actionableAlertGenerated: boolean;
   personnelNotExposed: boolean;
   coordinateTransferredToVeles: boolean;
+  eventTimeZone: string;
   observedAt: string;
   collectionSource: IndicationCollectionSource;
   signatures: IndicationSignature[];
@@ -59,6 +62,7 @@ export interface ReconnaissanceIntake {
 }
 
 export interface SurveillanceIntake {
+  eventTimeZone: string;
   observationStartedAt: string;
   observationEndedAt: string;
   radioTechnologies: RadioTechnology[];
@@ -157,6 +161,7 @@ export const emptyPhaseData = (): NotePhaseData => ({
     actionableAlertGenerated: false,
     personnelNotExposed: false,
     coordinateTransferredToVeles: false,
+    eventTimeZone: '',
     observedAt: '',
     collectionSource: '',
     signatures: [],
@@ -176,6 +181,7 @@ export const emptyPhaseData = (): NotePhaseData => ({
     fusionCompleted: false,
   },
   surveillance: {
+    eventTimeZone: '',
     observationStartedAt: '',
     observationEndedAt: '',
     radioTechnologies: [],
@@ -222,14 +228,17 @@ export const emptyNoteWorkflow = (): NoteWorkflow => ({
   history: [],
 });
 
-export function notePhaseIssues(
+export interface PhaseIssue {
+  key: keyof WorkflowDictionary['issues'];
+  sensor?: string;
+}
+
+export function notePhaseIssueDetails(
   note: Note,
   stage: DetectionStage,
   data: NotePhaseData,
-  dictionary: WorkflowDictionary = esWorkflow,
-): string[] {
-  const issues: string[] = [];
-  const review = data.review;
+): PhaseIssue[] {
+  const issues: PhaseIssue[] = [];
   if (
     !note.title.trim() ||
     !note.content.trim() ||
@@ -241,180 +250,159 @@ export function notePhaseIssues(
     !Number.isFinite(note.longitude) ||
     Math.abs(note.longitude) > 180
   )
-    issues.push(dictionary.issues.initialRecord);
-  if (stage === 'indications') {
+    issues.push({ key: 'initialRecord' });
+  phaseRules[stage](data, issues);
+  return issues;
+}
+
+const phaseRules: Record<DetectionStage, (data: NotePhaseData, issues: PhaseIssue[]) => void> = {
+  indications(data, issues) {
     const indications = data.indications ?? emptyPhaseData().indications;
-    if (!review.baseline.trim()) issues.push(dictionary.issues.baseline);
-    if (!review.comparison.trim()) issues.push(dictionary.issues.comparison);
-    if (indications.platform !== 'if1200a') issues.push(dictionary.issues.indicationPlatform);
-    if (!indications.blueUasNdaaCompliant) issues.push(dictionary.issues.platformCompliance);
-    if (
-      indications.flightDurationMin === null ||
-      indications.flightDurationMin <= 0 ||
-      indications.flightDurationMin > 43
-    )
-      issues.push(dictionary.issues.flightDuration);
-    if (indications.lidarPointRate === null || indications.lidarPointRate < 640000)
-      issues.push(dictionary.issues.lidarPointRate);
-    if (
-      indications.payloadLb === null ||
-      indications.payloadLb <= 0 ||
-      indications.payloadLb > 19.1
-    )
-      issues.push(dictionary.issues.payload);
-    if (
-      indications.missionSpeedMph === null ||
-      indications.missionSpeedMph <= 0 ||
-      indications.missionSpeedMph > 56
-    )
-      issues.push(dictionary.issues.missionSpeed);
-    if (indications.windKnots === null || indications.windKnots < 0 || indications.windKnots > 23)
-      issues.push(dictionary.issues.wind);
-    if (!indications.terrainModelReference.trim()) issues.push(dictionary.issues.terrainModel);
-    if (!indications.differentialAnalysisCompleted)
-      issues.push(dictionary.issues.differentialAnalysis);
-    if (indications.surfaceVariationMm === null || indications.surfaceVariationMm <= 0)
-      issues.push(dictionary.issues.surfaceVariation);
-    if (!indications.actionableAlertGenerated) issues.push(dictionary.issues.actionableAlert);
-    if (!indications.personnelNotExposed) issues.push(dictionary.issues.personnelNotExposed);
-    if (!indications.coordinateTransferredToVeles)
-      issues.push(dictionary.issues.coordinateTransferred);
-    if (!indications.observedAt) issues.push(dictionary.issues.observedAt);
-    if (!indications.collectionSource) issues.push(dictionary.issues.collectionSource);
-    if (!indications.signatures.length) issues.push(dictionary.issues.signatures);
+    if (!data.review.baseline.trim()) issues.push({ key: 'baseline' });
+    if (!data.review.comparison.trim()) issues.push({ key: 'comparison' });
+    if (indications.platform !== 'if1200a') issues.push({ key: 'indicationPlatform' });
+    if (!indications.blueUasNdaaCompliant) issues.push({ key: 'platformCompliance' });
+    if (!withinLimits(indications.flightDurationMin, phaseLimits.flightDurationMin))
+      issues.push({ key: 'flightDuration' });
+    if (!withinLimits(indications.lidarPointRate, phaseLimits.lidarPointRate))
+      issues.push({ key: 'lidarPointRate' });
+    if (!withinLimits(indications.payloadLb, phaseLimits.payloadLb))
+      issues.push({ key: 'payload' });
+    if (!withinLimits(indications.missionSpeedMph, phaseLimits.missionSpeedMph))
+      issues.push({ key: 'missionSpeed' });
+    if (!withinLimits(indications.windKnots, phaseLimits.windKnots)) issues.push({ key: 'wind' });
+    if (!indications.terrainModelReference.trim()) issues.push({ key: 'terrainModel' });
+    if (!indications.differentialAnalysisCompleted) issues.push({ key: 'differentialAnalysis' });
+    if (!withinLimits(indications.surfaceVariationMm, phaseLimits.surfaceVariationMm))
+      issues.push({ key: 'surfaceVariation' });
+    if (!indications.actionableAlertGenerated) issues.push({ key: 'actionableAlert' });
+    if (!indications.personnelNotExposed) issues.push({ key: 'personnelNotExposed' });
+    if (!indications.coordinateTransferredToVeles) issues.push({ key: 'coordinateTransferred' });
+    if (resolveEventTime(indications.observedAt, indications.eventTimeZone) === null)
+      issues.push({ key: 'observedAt' });
+    if (!indications.collectionSource) issues.push({ key: 'collectionSource' });
+    if (!indications.signatures.length) issues.push({ key: 'signatures' });
     if (
       indications.signatures.includes('surface-removal') &&
-      (indications.depressionDepthCm === null ||
-        indications.depressionDepthCm < 5 ||
-        indications.depressionDepthCm > 15)
+      !withinLimits(indications.depressionDepthCm, phaseLimits.depressionDepthCm)
     )
-      issues.push(dictionary.issues.depressionDepth);
-    if (!data.terrainNotes.trim()) issues.push(dictionary.issues.terrainNotes);
-    if (!indications.alternativeCauses.trim()) issues.push(dictionary.issues.alternativeCauses);
+      issues.push({ key: 'depressionDepth' });
+    if (!data.terrainNotes.trim()) issues.push({ key: 'terrainNotes' });
+    if (!indications.alternativeCauses.trim()) issues.push({ key: 'alternativeCauses' });
     if (!data.evidence.some((entry) => entry.sensor === 'LiDAR'))
-      issues.push(dictionary.issues.lidarEvidence);
-  }
-  if (stage === 'reconnaissance') {
+      issues.push({ key: 'lidarEvidence' });
+  },
+  reconnaissance(data, issues) {
     const reconnaissance = data.reconnaissance ?? emptyPhaseData().reconnaissance;
-    if (!['confirmed', 'false-positive'].includes(review.finding))
-      issues.push(dictionary.issues.finding);
+    if (!['confirmed', 'false-positive'].includes(data.review.finding))
+      issues.push({ key: 'finding' });
     const sensors = new Set(data.evidence.map((entry) => entry.sensor));
     for (const sensor of ['GPR', 'Magnetometría', 'RGB', 'IR'] as const)
-      if (!sensors.has(sensor))
-        issues.push(
-          dictionary.issues.velesEvidence.replace(
-            '{sensor}',
-            sensor === 'Magnetometría' ? dictionary.issues.magnetometrySensor : sensor,
-          ),
-        );
-    if (reconnaissance.magneticReadingNt === null || reconnaissance.magneticReadingNt < 10)
-      issues.push(dictionary.issues.magneticReading);
-    if (
-      reconnaissance.gprDepthCm === null ||
-      reconnaissance.gprDepthCm <= 0 ||
-      reconnaissance.gprDepthCm > 30
-    )
-      issues.push(dictionary.issues.gprDepth);
-    if (
-      reconnaissance.rtkAccuracyCm === null ||
-      reconnaissance.rtkAccuracyCm < 1 ||
-      reconnaissance.rtkAccuracyCm > 3
-    )
-      issues.push(dictionary.issues.rtkAccuracy);
-    if (
-      reconnaissance.localizationAccuracyCm === null ||
-      reconnaissance.localizationAccuracyCm <= 0 ||
-      reconnaissance.localizationAccuracyCm > 5
-    )
-      issues.push(dictionary.issues.localizationAccuracy);
-    if (!reconnaissance.probability || !reconnaissance.priority)
-      issues.push(dictionary.issues.risk);
+      if (!sensors.has(sensor)) issues.push({ key: 'velesEvidence', sensor });
+    if (!withinLimits(reconnaissance.magneticReadingNt, phaseLimits.magneticReadingNt))
+      issues.push({ key: 'magneticReading' });
+    if (!withinLimits(reconnaissance.gprDepthCm, phaseLimits.gprDepthCm))
+      issues.push({ key: 'gprDepth' });
+    if (!withinLimits(reconnaissance.rtkAccuracyCm, phaseLimits.rtkAccuracyCm))
+      issues.push({ key: 'rtkAccuracy' });
+    if (!withinLimits(reconnaissance.localizationAccuracyCm, phaseLimits.localizationAccuracyCm))
+      issues.push({ key: 'localizationAccuracy' });
+    if (!reconnaissance.probability || !reconnaissance.priority) issues.push({ key: 'risk' });
     if (!reconnaissance.georeferencedPointReference.trim())
-      issues.push(dictionary.issues.georeferencedPoint);
-    if (!reconnaissance.riskMapReference.trim()) issues.push(dictionary.issues.riskMap);
-    if (!reconnaissance.aiClassificationReference.trim())
-      issues.push(dictionary.issues.aiClassification);
-    if (!reconnaissance.fusionCompleted) issues.push(dictionary.issues.fusion);
-  }
-  if (stage === 'surveillance') {
+      issues.push({ key: 'georeferencedPoint' });
+    if (!reconnaissance.riskMapReference.trim()) issues.push({ key: 'riskMap' });
+    if (!reconnaissance.aiClassificationReference.trim()) issues.push({ key: 'aiClassification' });
+    if (!reconnaissance.fusionCompleted) issues.push({ key: 'fusion' });
+  },
+  surveillance(data, issues) {
     const surveillance = data.surveillance ?? emptyPhaseData().surveillance;
     const sensors = new Set(data.evidence.map((entry) => entry.sensor));
-    if (!surveillance.observationStartedAt || !surveillance.observationEndedAt)
-      issues.push(dictionary.issues.observationPeriod);
-    if (!surveillance.radioTechnologies.length) issues.push(dictionary.issues.radioTechnologies);
+    const start = resolveEventTime(surveillance.observationStartedAt, surveillance.eventTimeZone);
+    const end = resolveEventTime(surveillance.observationEndedAt, surveillance.eventTimeZone);
+    if (start === null || end === null || end < start) issues.push({ key: 'observationPeriod' });
+    if (!surveillance.radioTechnologies.length) issues.push({ key: 'radioTechnologies' });
     if (!surveillance.methods.includes('imsi-imei-tmsi-capture'))
-      issues.push(dictionary.issues.identityCapture);
-    if (!surveillance.methods.includes('uav-camera-feed')) issues.push(dictionary.issues.uavCamera);
+      issues.push({ key: 'identityCapture' });
+    if (!surveillance.methods.includes('uav-camera-feed')) issues.push({ key: 'uavCamera' });
     if (
       !surveillance.methods.some(
         (method) =>
           method === 'precision-mapping' || method === 'silent-call-df' || method === 'target-api',
       )
     )
-      issues.push(dictionary.issues.geolocationMethod);
-    if (!surveillance.deployment) issues.push(dictionary.issues.deployment);
+      issues.push({ key: 'geolocationMethod' });
+    if (!surveillance.deployment) issues.push({ key: 'deployment' });
     if (
       (surveillance.deployment === 'uav' || surveillance.deployment === 'combined') &&
-      (surveillance.coveredChannels === null || surveillance.coveredChannels < 2)
+      !withinLimits(surveillance.coveredChannels, phaseLimits.coveredChannels)
     )
-      issues.push(dictionary.issues.uavChannels);
+      issues.push({ key: 'uavChannels' });
     if (
       surveillance.duplicatedChannelConfiguration &&
-      (surveillance.coveredChannels === null || surveillance.coveredChannels < 4)
+      !withinLimits(surveillance.coveredChannels, { ...phaseLimits.coveredChannels, min: 4 })
     )
-      issues.push(dictionary.issues.duplicatedChannels);
-    if (surveillance.activeDeviceCount === null || surveillance.activeDeviceCount < 0)
-      issues.push(dictionary.issues.activeDevices);
-    if (!surveillance.humanActivity) issues.push(dictionary.issues.humanActivity);
+      issues.push({ key: 'duplicatedChannels' });
+    if (!withinLimits(surveillance.activeDeviceCount, phaseLimits.activeDeviceCount))
+      issues.push({ key: 'activeDevices' });
+    if (!surveillance.humanActivity) issues.push({ key: 'humanActivity' });
     if (surveillance.environmentDecision !== 'clear-for-mitigation')
-      issues.push(dictionary.issues.environmentDecision);
-    if (!sensors.has('EO/IR')) issues.push(dictionary.issues.eoIrEvidence);
-    if (!sensors.has('IMSI/IMEI/TMSI')) issues.push(dictionary.issues.identityEvidence);
-  }
-  if (stage === 'mitigation') {
+      issues.push({ key: 'environmentDecision' });
+    if (!sensors.has('EO/IR')) issues.push({ key: 'eoIrEvidence' });
+    if (!sensors.has('IMSI/IMEI/TMSI')) issues.push({ key: 'identityEvidence' });
+  },
+  mitigation(data, issues) {
     const mitigation = data.mitigation ?? emptyPhaseData().mitigation;
     const sensors = new Set(data.evidence.map((entry) => entry.sensor));
-    if (!mitigation.coordinateReceived) issues.push(dictionary.issues.coordinateReceived);
-    if (mitigation.platform !== 'husky-route-clearance')
-      issues.push(dictionary.issues.mitigationPlatform);
-    if (!mitigation.protectionLevel) issues.push(dictionary.issues.protectionLevel);
+    if (!mitigation.coordinateReceived) issues.push({ key: 'coordinateReceived' });
+    if (mitigation.platform !== 'husky-route-clearance') issues.push({ key: 'mitigationPlatform' });
+    if (!mitigation.protectionLevel) issues.push({ key: 'protectionLevel' });
     if (!mitigation.personnelProtectionConfirmed || !mitigation.equipmentProtectionConfirmed)
-      issues.push(dictionary.issues.protectionConfirmed);
-    if (mitigation.detectionAssets === null || mitigation.detectionAssets < 2)
-      issues.push(dictionary.issues.detectionAssets);
-    if (mitigation.interrogationAssets === null || mitigation.interrogationAssets < 1)
-      issues.push(dictionary.issues.interrogationAssets);
-    if (!mitigation.gprCoverageOverlap) issues.push(dictionary.issues.gprOverlap);
-    if (mitigation.safetyMarginM === null || mitigation.safetyMarginM <= 0)
-      issues.push(dictionary.issues.safetyMargin);
-    if (!mitigation.remoteInterrogationCompleted)
-      issues.push(dictionary.issues.remoteInterrogation);
+      issues.push({ key: 'protectionConfirmed' });
+    if (!withinLimits(mitigation.detectionAssets, phaseLimits.detectionAssets))
+      issues.push({ key: 'detectionAssets' });
+    if (!withinLimits(mitigation.interrogationAssets, phaseLimits.interrogationAssets))
+      issues.push({ key: 'interrogationAssets' });
+    if (!mitigation.gprCoverageOverlap) issues.push({ key: 'gprOverlap' });
+    if (!withinLimits(mitigation.safetyMarginM, phaseLimits.safetyMarginM))
+      issues.push({ key: 'safetyMargin' });
+    if (!mitigation.remoteInterrogationCompleted) issues.push({ key: 'remoteInterrogation' });
     if (
       !mitigation.artifactType.trim() ||
       !mitigation.orientation.trim() ||
       !mitigation.activationMechanism.trim()
     )
-      issues.push(dictionary.issues.artifactDetails);
-    if (!mitigation.eodHandoffReference.trim()) issues.push(dictionary.issues.eodHandoff);
-    if (mitigation.neutralizationResult !== 'neutralized')
-      issues.push(dictionary.issues.neutralization);
-    if (!mitigation.routeResult) issues.push(dictionary.issues.routeResult);
+      issues.push({ key: 'artifactDetails' });
+    if (!mitigation.eodHandoffReference.trim()) issues.push({ key: 'eodHandoff' });
+    if (mitigation.neutralizationResult !== 'neutralized') issues.push({ key: 'neutralization' });
+    if (!mitigation.routeResult) issues.push({ key: 'routeResult' });
     if (
       !mitigation.techintComposition.trim() ||
       !mitigation.techintManufacture.trim() ||
       !mitigation.techintSignature.trim()
     )
-      issues.push(dictionary.issues.techintDetails);
-    if (!mitigation.catalogFeedbackReference.trim()) issues.push(dictionary.issues.catalogFeedback);
+      issues.push({ key: 'techintDetails' });
+    if (!mitigation.catalogFeedbackReference.trim()) issues.push({ key: 'catalogFeedback' });
     for (const sensor of ['GPR', 'EOD', 'TECHINT'] as const)
-      if (!sensors.has(sensor))
-        issues.push(dictionary.issues.mitigationEvidence.replace('{sensor}', sensor));
-  }
-  return issues;
+      if (!sensors.has(sensor)) issues.push({ key: 'mitigationEvidence', sensor });
+  },
+};
+
+export function notePhaseIssues(
+  note: Note,
+  stage: DetectionStage,
+  data: NotePhaseData,
+  dictionary: WorkflowDictionary = esWorkflow,
+): string[] {
+  return notePhaseIssueDetails(note, stage, data).map(({ key, sensor }) => {
+    const label = sensor === 'Magnetometría' ? dictionary.issues.magnetometrySensor : sensor;
+    return label ? dictionary.issues[key].replace('{sensor}', label) : dictionary.issues[key];
+  });
 }
 
-export function noteProgress(note: Note, dictionary: WorkflowDictionary = esWorkflow): string {
-  const workflow = note.workflow;
+export function noteProgress(
+  workflow: Pick<NoteWorkflow, 'status' | 'currentStage'>,
+  dictionary: WorkflowDictionary = esWorkflow,
+): string {
   if (workflow?.status === 'closed') return dictionary.progress.closed;
   if (workflow?.status === 'discarded') return dictionary.progress.discarded;
   const number =

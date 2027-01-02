@@ -15,7 +15,7 @@ export function buildAngularClean({
   return new Promise((resolve, reject) => {
     const child = spawnImpl(
       process.execPath,
-      [angularCliPath, 'build', '--configuration', 'production'],
+      [angularCliPath, 'build', '--configuration', 'production', '--stats-json'],
       {
         cwd: projectRoot,
         env,

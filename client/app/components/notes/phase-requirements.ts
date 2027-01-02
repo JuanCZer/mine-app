@@ -1,7 +1,7 @@
-import { es, WorkflowDictionary } from '../../core/i18n/workflow-dictionary';
+import { WorkflowDictionary } from '../../core/i18n/workflow-dictionary';
 import { Note } from '../../core/models/note.model';
 import { DETECTION_LAYERS, DetectionStage } from '../../core/models/detection.model';
-import { NotePhaseData, notePhaseIssues } from '../../core/models/note-workflow.model';
+import { NotePhaseData, notePhaseIssueDetails } from '../../core/models/note-workflow.model';
 
 type RequirementKey = keyof WorkflowDictionary['issues'];
 type PhaseOneSectionId = '1.1' | '1.2' | '1.3' | '1.4' | '1.5';
@@ -15,15 +15,6 @@ export interface PhaseRequirementSummary {
   sections: PendingPhaseSection[];
   generalDataPending: boolean;
 }
-
-// Reuse the existing validator with stable identifiers as copy. This avoids
-// duplicating its conditions or grouping by translated message text.
-const requirementDictionary: WorkflowDictionary = {
-  ...es,
-  issues: Object.fromEntries(
-    Object.keys(es.issues).map((key) => [key, key]),
-  ) as WorkflowDictionary['issues'],
-};
 
 const sections: readonly { id: PhaseOneSectionId; requirements: readonly RequirementKey[] }[] = [
   { id: '1.1', requirements: ['initialRecord'] },
@@ -77,7 +68,7 @@ export function phaseRequirementSummary(
   data: NotePhaseData,
   dictionary: WorkflowDictionary,
 ): PhaseRequirementSummary {
-  const pending = new Set(notePhaseIssues(note, stage, data, requirementDictionary));
+  const pending = new Set(notePhaseIssueDetails(note, stage, data).map((issue) => issue.key));
   if (stage === 'indications') {
     const titles: Record<PhaseOneSectionId, string> = {
       '1.1': dictionary.notes.identityHeading,

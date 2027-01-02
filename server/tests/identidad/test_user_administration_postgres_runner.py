@@ -41,6 +41,17 @@ class UserAdministrationPostgresRunnerTests(unittest.TestCase):
         self.assertEqual(1, command.call_count)
         self.assertNotIn("rm", command.call_args.args[0])
 
+    def test_cleanup_removes_the_anonymous_volume_of_the_verified_container(self):
+        container = runner.DisposablePostgres("/usr/bin/docker")
+        container.container_id = "a" * 64
+        container.started = True
+        inspected = subprocess.CompletedProcess([], 0, f"{container.container_id} {container.run_id}\n", "")
+        removed = subprocess.CompletedProcess([], 0, container.container_id, "")
+        with patch.object(runner.subprocess, "run", side_effect=[inspected, removed]) as command:
+            container.cleanup()
+        self.assertEqual(command.call_args.args[0][1:], ["rm", "--force", "--volumes", removed.stdout])
+        self.assertFalse(container.started)
+
     def test_runner_exercises_clean_and_upgrade_databases_separately(self):
         plan = runner.scenario_plan()
         self.assertEqual({"fresh", "empty_upgrade", "upgrade"}, set(plan))

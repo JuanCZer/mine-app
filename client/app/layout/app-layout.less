@@ -161,7 +161,9 @@ nav a.active::before {
 .sidebar-collapsed .nav-label {
   display: none;
 }
-.sidebar-collapsed .sidebar { overflow: visible; }
+.sidebar-collapsed .sidebar {
+  overflow: visible;
+}
 .sidebar-collapsed nav {
   display: flex;
   padding: 16px 0;
@@ -306,7 +308,6 @@ header h1 {
   outline: none;
 }
 
-
 main {
   flex: 1;
   padding: 38px 42px;
@@ -356,11 +357,13 @@ footer {
   font-weight: 700;
   cursor: pointer;
 }
-.language-selector button[aria-pressed="true"] {
+.language-selector button[aria-pressed='true'] {
   background: var(--accent);
   color: var(--accent-ink);
 }
-.language-selector button:hover { border-color: var(--accent); }
+.language-selector button:hover {
+  border-color: var(--accent);
+}
 .language-selector button:focus-visible {
   outline: 2px solid var(--accent-hover);
   outline-offset: 2px;

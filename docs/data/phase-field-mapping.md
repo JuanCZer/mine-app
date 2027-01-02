@@ -170,3 +170,7 @@ La clave histórica `gds-detection-cases-v1` se conserva byte por byte para recu
 ## Límites de esta etapa
 
 Las incidencias usan PostgreSQL por defecto y el almacén JSON solo se permite explícitamente en `Testing`. La pertenencia y vigencia de catálogos se comprueban dentro de la misma transacción que guarda la fase. La autenticación, ownership y permisos provienen de la sesión del Objetivo 4. El sistema registra referencias y decisiones documentales; no procesa señales LiDAR/GPR, opera equipos, transmite SMS ni ejecuta acciones físicas.
+
+### Zona horaria del sitio
+
+En las fases 1 y 3, `eventTimeZone` identifica la zona IANA elegida para el evento y se guarda en `event_time_zone` de `app.phase_indications` o `app.phase_surveillance`. El valor original local se conserva junto al instante UTC. Una hora sin zona, inexistente o repetida por el cambio de horario queda pendiente de resolución antes de validar. Un registro histórico con desfase explícito conserva su instante. La actualización de bases existentes se documenta en [el script de migración](../runbooks/incident-event-time.sql).

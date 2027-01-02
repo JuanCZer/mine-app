@@ -1,3 +1,17 @@
+<ng-template #siteZone>
+  <label
+    >{{ dictionary.workflow.presentation.siteZone }}
+    <select [formControl]="form.controls.eventTimeZone">
+      <option value="">{{ dictionary.workflow.presentation.chooseZone }}</option>
+      @for (zone of siteTimeZones; track zone) {
+        <option [value]="zone">{{ zone }}</option>
+      }
+    </select>
+    @if (timeWarning()) {
+      <small class="site-time-warning" role="status">{{ timeWarning() }}</small>
+    }
+  </label>
+</ng-template>
 <div
   class="phase-layout"
   [class.phase-one]="phase().stage === 'indications'"
@@ -80,8 +94,15 @@
                   <div class="row">
                     <label
                       >{{ dictionary.workflow.indications.observedAt
-                      }}<input type="datetime-local" formControlName="observedAt"
-                    /></label>
+                      }}<input type="datetime-local" formControlName="observedAt" />
+                      @if (hasExplicitOffset(form.controls.observedAt.value)) {
+                        <small class="saved-instant"
+                          >{{ dictionary.workflow.presentation.savedInstant }} ·
+                          {{ form.controls.observedAt.value }}</small
+                        >
+                      }
+                    </label>
+                    <ng-container *ngTemplateOutlet="siteZone" />
                     <label
                       >{{ dictionary.workflow.indications.source
                       }}<select formControlName="collectionSource">
@@ -141,9 +162,9 @@
                     >{{ dictionary.workflow.indications.wind
                     }}<input
                       type="number"
-                      min="0"
-                      max="23"
-                      step="0.1"
+                      [attr.min]="limits.windKnots.min"
+                      [attr.max]="limits.windKnots.max"
+                      step="any"
                       formControlName="windKnots"
                       [placeholder]="dictionary.workflow.indications.upTo23"
                   /></label>
@@ -173,9 +194,8 @@
                   >{{ dictionary.workflow.indications.flightDuration
                   }}<input
                     type="number"
-                    min="0.1"
-                    max="43"
-                    step="0.1"
+                    [attr.max]="limits.flightDurationMin.max"
+                    step="any"
                     formControlName="flightDurationMin"
                     [placeholder]="dictionary.workflow.indications.upTo43"
                 /></label>
@@ -183,8 +203,9 @@
                   >{{ dictionary.workflow.indications.lidarPointRate
                   }}<input
                     type="number"
-                    min="640000"
-                    step="1"
+                    [attr.min]="limits.lidarPointRate.min"
+                    [attr.max]="limits.lidarPointRate.max"
+                    step="any"
                     formControlName="lidarPointRate"
                     [placeholder]="dictionary.workflow.indications.atLeast640000"
                 /></label>
@@ -194,9 +215,8 @@
                   >{{ dictionary.workflow.indications.payload
                   }}<input
                     type="number"
-                    min="0.1"
-                    max="19.1"
-                    step="0.1"
+                    [attr.max]="limits.payloadLb.max"
+                    step="any"
                     formControlName="payloadLb"
                     [placeholder]="dictionary.workflow.indications.upTo19"
                 /></label>
@@ -204,9 +224,8 @@
                   >{{ dictionary.workflow.indications.speed
                   }}<input
                     type="number"
-                    min="0.1"
-                    max="56"
-                    step="0.1"
+                    [attr.max]="limits.missionSpeedMph.max"
+                    step="any"
                     formControlName="missionSpeedMph"
                     [placeholder]="dictionary.workflow.indications.upTo56"
                 /></label>
@@ -269,8 +288,8 @@
                   >{{ dictionary.workflow.indications.surfaceVariation
                   }}<input
                     type="number"
-                    min="0.001"
-                    step="0.001"
+                    [attr.max]="limits.surfaceVariationMm.max"
+                    step="any"
                     formControlName="surfaceVariationMm"
                     [placeholder]="dictionary.workflow.indications.surfaceVariationPlaceholder"
                 /></label>
@@ -303,9 +322,9 @@
                   >{{ dictionary.workflow.indications.depressionDepth
                   }}<input
                     type="number"
-                    min="5"
-                    max="15"
-                    step="0.1"
+                    [attr.min]="limits.depressionDepthCm.min"
+                    [attr.max]="limits.depressionDepthCm.max"
+                    step="any"
                     formControlName="depressionDepthCm"
                     [placeholder]="dictionary.workflow.indications.depressionPlaceholder"
                   /><small>{{ dictionary.workflow.indications.depressionHint }}</small></label
@@ -350,8 +369,9 @@
                 >{{ dictionary.workflow.reconnaissance.magneticReading
                 }}<input
                   type="number"
-                  min="10"
-                  step="0.1"
+                  [attr.min]="limits.magneticReadingNt.min"
+                  [attr.max]="limits.magneticReadingNt.max"
+                  step="any"
                   formControlName="magneticReadingNt"
                   [placeholder]="dictionary.workflow.reconnaissance.magneticPlaceholder"
               /></label>
@@ -359,9 +379,8 @@
                 >{{ dictionary.workflow.reconnaissance.gprDepth
                 }}<input
                   type="number"
-                  min="0.1"
-                  max="30"
-                  step="0.1"
+                  [attr.max]="limits.gprDepthCm.max"
+                  step="any"
                   formControlName="gprDepthCm"
                   [placeholder]="dictionary.workflow.reconnaissance.upTo30"
               /></label>
@@ -371,9 +390,9 @@
                 >{{ dictionary.workflow.reconnaissance.rtkAccuracy
                 }}<input
                   type="number"
-                  min="1"
-                  max="3"
-                  step="0.1"
+                  [attr.min]="limits.rtkAccuracyCm.min"
+                  [attr.max]="limits.rtkAccuracyCm.max"
+                  step="any"
                   formControlName="rtkAccuracyCm"
                   [placeholder]="dictionary.workflow.reconnaissance.rtkPlaceholder"
               /></label>
@@ -381,9 +400,8 @@
                 >{{ dictionary.workflow.reconnaissance.localizationAccuracy
                 }}<input
                   type="number"
-                  min="0.1"
-                  max="5"
-                  step="0.1"
+                  [attr.max]="limits.localizationAccuracyCm.max"
+                  step="any"
                   formControlName="localizationAccuracyCm"
                   [placeholder]="dictionary.workflow.reconnaissance.upTo5"
               /></label>
@@ -475,12 +493,25 @@
             <div class="row">
               <label
                 >{{ dictionary.workflow.surveillance.startedAt
-                }}<input type="datetime-local" formControlName="observationStartedAt"
-              /></label>
+                }}<input type="datetime-local" formControlName="observationStartedAt" />
+                @if (hasExplicitOffset(form.controls.observationStartedAt.value)) {
+                  <small class="saved-instant"
+                    >{{ dictionary.workflow.presentation.savedInstant }} ·
+                    {{ form.controls.observationStartedAt.value }}</small
+                  >
+                }
+              </label>
               <label
                 >{{ dictionary.workflow.surveillance.endedAt
-                }}<input type="datetime-local" formControlName="observationEndedAt"
-              /></label>
+                }}<input type="datetime-local" formControlName="observationEndedAt" />
+                @if (hasExplicitOffset(form.controls.observationEndedAt.value)) {
+                  <small class="saved-instant"
+                    >{{ dictionary.workflow.presentation.savedInstant }} ·
+                    {{ form.controls.observationEndedAt.value }}</small
+                  >
+                }
+              </label>
+              <ng-container *ngTemplateOutlet="siteZone" />
             </div>
             <fieldset class="choices compact">
               <legend>{{ dictionary.workflow.surveillance.technologies }}</legend>
@@ -522,7 +553,8 @@
                   >{{ dictionary.workflow.surveillance.channels
                   }}<input
                     type="number"
-                    min="2"
+                    [attr.min]="limits.coveredChannels.min"
+                    [attr.max]="limits.coveredChannels.max"
                     step="1"
                     formControlName="coveredChannels"
                     [placeholder]="dictionary.workflow.surveillance.atLeastTwo"
@@ -558,7 +590,8 @@
                 >{{ dictionary.workflow.surveillance.activeDevices
                 }}<input
                   type="number"
-                  min="0"
+                  [attr.min]="limits.activeDeviceCount.min"
+                  [attr.max]="limits.activeDeviceCount.max"
                   step="1"
                   formControlName="activeDeviceCount"
                   [placeholder]="dictionary.workflow.surveillance.activeDevicesPlaceholder"
@@ -664,7 +697,8 @@
                 >{{ dictionary.workflow.mitigation.detectionAssets
                 }}<input
                   type="number"
-                  min="2"
+                  [attr.min]="limits.detectionAssets.min"
+                  [attr.max]="limits.detectionAssets.max"
                   step="1"
                   formControlName="detectionAssets"
                   [placeholder]="dictionary.workflow.surveillance.atLeastTwo"
@@ -673,7 +707,8 @@
                 >{{ dictionary.workflow.mitigation.interrogationAssets
                 }}<input
                   type="number"
-                  min="1"
+                  [attr.min]="limits.interrogationAssets.min"
+                  [attr.max]="limits.interrogationAssets.max"
                   step="1"
                   formControlName="interrogationAssets"
                   [placeholder]="dictionary.workflow.mitigation.atLeastOne"
@@ -682,8 +717,8 @@
                 >{{ dictionary.workflow.mitigation.safetyMargin
                 }}<input
                   type="number"
-                  min="0.1"
-                  step="0.1"
+                  [attr.max]="limits.safetyMarginM.max"
+                  step="any"
                   formControlName="safetyMarginM"
                   [placeholder]="dictionary.workflow.mitigation.safetyMarginPlaceholder"
               /></label>
@@ -910,6 +945,9 @@
       }
       @if (basePending()) {
         <p class="notice">{{ basePendingMessage() || dictionary.workflow.panel.basePending }}</p>
+      }
+      @if (form.invalid) {
+        <p class="notice" role="alert">{{ dictionary.workflow.presentation.invalidDraft }}</p>
       }
       @if (pendingEvidence()) {
         <p class="notice">{{ dictionary.workflow.editor.pendingEvidence }}</p>

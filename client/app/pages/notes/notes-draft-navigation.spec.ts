@@ -1,3 +1,4 @@
+import { of } from 'rxjs';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -10,6 +11,7 @@ import { emptyNoteWorkflow } from '../../core/models/note-workflow.model';
 import { Note } from '../../core/models/note.model';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { NotesPage } from './notes';
+import { CoordinatePreview } from '../../components/coordinate-preview/coordinate-preview';
 
 describe('Fases de una incidencia nueva', () => {
   let fixture: ComponentFixture<NotesPage>;
@@ -26,15 +28,20 @@ describe('Fases de una incidencia nueva', () => {
         { provide: Router, useValue: { navigate: () => Promise.resolve(true) } },
         {
           provide: ActivatedRoute,
-          useValue: { snapshot: { queryParamMap: convertToParamMap({}) } },
+          useValue: {
+            queryParamMap: of(convertToParamMap({})),
+            snapshot: { queryParamMap: convertToParamMap({}) },
+          },
         },
       ],
     });
+    // Coordinate rendering has a dedicated suite with the Mapbox SDK mocked.
+    TestBed.overrideComponent(CoordinatePreview, { set: { template: '' } });
     fixture = TestBed.createComponent(NotesPage);
     page = fixture.componentInstance;
     http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
-    http.expectOne('/api/notes').flush([]);
+    http.expectOne('/api/notes/summaries/page?limit=1').flush({ items: [], nextCursor: null });
     await vi.waitFor(() => expect(page.loading()).toBe(false));
     await render();
   });
@@ -125,7 +132,6 @@ describe('Fases de una incidencia nueva', () => {
   }
 
   it('habilita fase 2 con cero incidencias y datos generales vacíos', async () => {
-    expect(page.notes()).toHaveLength(0);
     expect(page.selected()).toBeNull();
     expect(page.form.invalid).toBe(true);
     expect(
@@ -238,7 +244,12 @@ describe('Fases de una incidencia nueva', () => {
     editor('reconnaissance').form.controls.riskMapReference.setValue('Local sin guardar');
     await render();
     vi.spyOn(window, 'confirm').mockReturnValue(true);
-    page.edit(createdNote());
+    Object.assign(TestBed.inject(ActivatedRoute).snapshot, {
+      queryParamMap: convertToParamMap({ note: 'created-1' }),
+    });
+    const loading = page.load();
+    http.expectOne('/api/notes/created-1').flush(createdNote());
+    await loading;
     await render();
     await select('reconnaissance');
     expect(editor('reconnaissance').form.controls.riskMapReference.value).toBe('');
@@ -257,5 +268,69 @@ describe('Fases de una incidencia nueva', () => {
     await render();
     expect(editor('indications').evidencePanel!.form.controls.sensor.value).toBe('GPR');
     expect(page.phaseDirty()).toBe(true);
+  });
+  it('conserva la edición durante alta y actualización y usa la última revisión sin duplicar', async () => {
+    fillIdentity();
+    const initial = createdNote();
+    const creating = page.save();
+    page.form.controls.title.setValue('B');
+    http.expectOne({ method: 'POST', url: '/api/notes' }).flush({ ...initial, revision: 1 });
+    await creating;
+    expect(page.selected()?.id).toBe(initial.id);
+    expect(page.form.controls.title.value).toBe('B');
+    expect(page.baseDirty()).toBe(true);
+    const editing = page.save();
+    const put = http.expectOne({ method: 'PUT', url: '/api/notes/created-1' });
+    expect(put.request.body.expectedRevision).toBe(1);
+    page.form.controls.title.setValue('C');
+    put.flush({ ...initial, title: 'B', revision: 2 });
+    await editing;
+    expect(page.form.controls.title.value).toBe('C');
+    expect(page.baseDirty()).toBe(true);
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    expect(page.canLeave()).toBe(false);
+    const last = page.save();
+    const retry = http.expectOne({ method: 'PUT', url: '/api/notes/created-1' });
+    expect(retry.request.body).toMatchObject({ title: 'C', expectedRevision: 2 });
+    retry.flush({ ...initial, title: 'C', revision: 3 });
+    await last;
+    expect(page.baseDirty()).toBe(false);
+    expect(page.canLeave()).toBe(true);
+  });
+
+  it('una respuesta de fase conserva los datos generales modificados durante la petición', () => {
+    fillIdentity();
+    const original = createdNote();
+    page.updated(original);
+    page.form.controls.content.setValue('Pendiente');
+    page.updated({ ...original, revision: 2 });
+    expect(page.form.controls.content.value).toBe('Pendiente');
+    expect(page.selected()?.revision).toBe(2);
+    expect(page.baseDirty()).toBe(true);
+  });
+  it('protege los datos generales mientras una validación puede bloquearlos', async () => {
+    fillIdentity();
+    const initial = createdNote();
+    const create = page.save();
+    http.expectOne({ method: 'POST', url: '/api/notes' }).flush(initial);
+    await create;
+    await render();
+    const validate = panel().validate();
+    const request = http.expectOne('/api/notes/created-1/phases/indications/validate');
+    await render();
+    const fields = Array.from(
+      fixture.nativeElement.querySelectorAll('.identity input, .identity textarea'),
+    ) as HTMLInputElement[];
+    const locked = fields.length === 5 && fields.every((field) => field.readOnly || field.disabled);
+    const saved = structuredClone(initial);
+    saved.workflow!.phases[0].validatedAt = '2026-10-01T00:00:00Z';
+    saved.workflow!.currentStage = 'reconnaissance';
+    request.flush({ ...saved, revision: 1 });
+    await validate;
+    await render();
+    expect(locked).toBe(true);
+    expect(page.baseDirty()).toBe(false);
+    expect(page.form.disabled).toBe(true);
+    expect(panel().selected()).toBe('reconnaissance');
   });
 });

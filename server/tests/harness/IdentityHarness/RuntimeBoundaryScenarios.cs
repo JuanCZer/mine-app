@@ -30,7 +30,8 @@ internal static class RuntimeBoundaryScenarios
             var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
             var user = new ApplicationUser { UserName = "Boundary.User", DisplayName = "Original name", Email = "original@example.invalid" };
             Check((await users.CreateAsync(user, seedPassword)).Succeeded, "seed user");
-            user.PasswordHash = new PasswordHasher<ApplicationUser>(Options.Create(new PasswordHasherOptions {
+            user.PasswordHash = new PasswordHasher<ApplicationUser>(Options.Create(new PasswordHasherOptions
+            {
                 CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV2
             })).HashPassword(user, password);
             Check((await users.UpdateAsync(user)).Succeeded, "seed legacy hash via administrative manager");

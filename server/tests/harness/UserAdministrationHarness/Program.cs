@@ -24,7 +24,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 
+const string ExampleRequestId = "123e4567-e89b-42d3-a456-426614174000";
 var scenario = args.FirstOrDefault();
 void Check(bool value, string message)
 {
@@ -75,7 +77,7 @@ switch (scenario)
         }), "real directory order must be exact NormalizedUserName then UUID, including equal NULL ties");
         var actor = Guid.Parse("00000000-0000-4000-8000-000000000001");
         await store.RecordSuccessfulListAsync(new(actor, "user_directory", "user-directory", " real-directory ", filtered!), default);
-        await using var observer = await new IdentityAdminConnection(sources).OpenVerifiedAsync(default);
+        await using var observer = await OpenControlConnection();
         await using var audit = new Npgsql.NpgsqlCommand("""
             SELECT count(*)
             FROM app.audit_events
@@ -265,11 +267,14 @@ switch (scenario)
             """, control)) await restore.ExecuteNonQueryAsync();
 
         await using (var corrupt = new Npgsql.NpgsqlCommand("""
+            BEGIN;
             ALTER TABLE public."AspNetUserRoles" DISABLE TRIGGER USER;
             INSERT INTO public."AspNetUserRoles" ("UserId","RoleId")
             SELECT '00000000-0000-4000-8000-000000000021', "Id"
             FROM public."AspNetRoles" WHERE "Name"='validador';
+            SET CONSTRAINTS public."AspNetUserRoles_UserId_fkey" IMMEDIATE;
             ALTER TABLE public."AspNetUserRoles" ENABLE TRIGGER USER;
+            COMMIT;
             """, control)) await corrupt.ExecuteNonQueryAsync();
         await ExpectIntegrityFailure(Role(adminId, highVersionId, 9007199254740993L, "operador"),
             "an existing target with multiple memberships must fail closed before no-op");
@@ -357,12 +362,35 @@ switch (scenario)
         var realClock = new MutableTimeProvider(now);
         await using var realHttp = await RealMutationHttpHarness.StartAsync(
             controlConnection, store, rateLimiter, new CaptureRejectionAudit(), realClock);
-        using var realClient = new HttpClient { BaseAddress = realHttp.BaseAddress };
-        var actorStepUp = await realHttp.IssueStepUpCookieAsync();
-        var oldTargetSession = await realHttp.IssueTargetSessionCookieAsync(roleTargetId);
+        using var realClient = new HttpClient(new HttpClientHandler { UseCookies = false })
+        {
+            BaseAddress = realHttp.BaseAddress
+        };
+        var actorSession = await realHttp.IssueSessionCookieAsync(adminId);
+        var actorStepUp = await realHttp.IssueStepUpCookieAsync(adminId);
+        var oldTargetSession = await realHttp.IssueSessionCookieAsync(roleTargetId);
+        async Task<HttpStatusCode> ProbeTargetSessionAsync()
+        {
+            using var probe = new HttpRequestMessage(HttpMethod.Get, "/api/harness/session-probe");
+            probe.Headers.Add("Cookie", $"GDS.Session={oldTargetSession}");
+            using var response = await realClient.SendAsync(probe);
+            return response.StatusCode;
+        }
+        Check(await ProbeTargetSessionAsync() == HttpStatusCode.NoContent,
+            "the target session must be valid before the role mutation");
+        const string changeRole = "{\"role\":\"validador\",\"expectedManagementVersion\":\"3\"}";
+        using (var mismatched = await SendMutationToTargetAsync(
+            realClient, actorStepUp, roleTargetId.ToString("D"), "role", changeRole,
+            await realHttp.IssueSessionCookieAsync(secondAdminId)))
+        {
+            using var rejection = JsonDocument.Parse(await mismatched.Content.ReadAsStringAsync());
+            Check(mismatched.StatusCode == HttpStatusCode.Forbidden
+                && rejection.RootElement.GetProperty("code").GetString() == "admin_reauthentication_required"
+                && await Snapshot(roleTargetId) == roleBefore && await AuditCount(roleTargetId) == 0,
+                "another administrator cannot reuse the actor StepUp to change a role");
+        }
         using (var roleResponse = await SendMutationToTargetAsync(
-            realClient, actorStepUp, roleTargetId.ToString("D"), "role",
-            "{\"role\":\"validador\",\"expectedManagementVersion\":\"3\"}"))
+            realClient, actorStepUp, roleTargetId.ToString("D"), "role", changeRole, actorSession))
         {
             Check(roleResponse.StatusCode == HttpStatusCode.OK
                 && !roleResponse.Headers.Contains("Set-Cookie"),
@@ -370,19 +398,14 @@ switch (scenario)
         }
         using (var noOpResponse = await SendMutationToTargetAsync(
             realClient, actorStepUp, roleTargetId.ToString("D"), "role",
-            "{\"role\":\"validador\",\"expectedManagementVersion\":\"4\"}"))
+            "{\"role\":\"validador\",\"expectedManagementVersion\":\"4\"}", actorSession))
         {
             Check(noOpResponse.StatusCode == HttpStatusCode.OK
                 && !noOpResponse.Headers.Contains("Set-Cookie"),
                 "the same actor StepUp must remain reusable without renewal on a real no-op request");
         }
-        using (var probe = new HttpRequestMessage(HttpMethod.Get, "/api/harness/session-probe"))
-        {
-            probe.Headers.Add("Cookie", $"GDS.Session={oldTargetSession}");
-            using var rejectedSession = await realClient.SendAsync(probe);
-            Check(rejectedSession.StatusCode == HttpStatusCode.Unauthorized,
-                "a target session carrying the pre-mutation SecurityStamp must be rejected after rotation");
-        }
+        Check(await ProbeTargetSessionAsync() == HttpStatusCode.Unauthorized,
+            "a target session carrying the pre-mutation SecurityStamp must be rejected after rotation");
         var roleAfter = await Snapshot(roleTargetId);
         Check(roleAfter.Version == 4 && roleAfter.Security != roleBefore.Security
             && roleAfter.Concurrency != roleBefore.Concurrency
@@ -745,20 +768,18 @@ switch (scenario)
         var readiness = new IdentityReadiness(new IdentityAdminConnection(sources), injected, IdentitySecurityOptions.BindAndValidate(configuration));
         var result = await readiness.CheckAsync(default);
         Check(injected.Calls == 1, "CheckAsync must call the injected key-state reader");
-        Check(!result.IsReady && result.Code == "identity_rate_limit_key_missing" && result.MissingKeyIds.SequenceEqual(new[]{"rate-limit-v0"}), "injected DB snapshot must own readiness result");
+        Check(!result.IsReady && result.Code == "identity_rate_limit_key_missing" && result.MissingKeyIds.SequenceEqual(new[] { "rate-limit-v0" }), "injected DB snapshot must own readiness result");
         Console.WriteLine("PASS " + scenario);
         break;
     }
     case "identity-admin-real-create-receipts":
     {
-        var sqlLogProvider = new CaptureLogProvider();
+        using var sqlLogProvider = new CaptureLogProvider();
         using var sqlLoggerFactory = LoggerFactory.Create(builder => builder
             .SetMinimumLevel(LogLevel.None)
             .AddFilter("Npgsql.Command", LogLevel.Debug)
             .AddProvider(sqlLogProvider));
-#pragma warning disable CS0618 // Test-only capture for NpgsqlDataSource.Create used by the production owner.
         Npgsql.NpgsqlLoggingConfiguration.InitializeLogging(sqlLoggerFactory, parameterLoggingEnabled: false);
-#pragma warning restore CS0618
         var now = new DateTimeOffset(2026, 10, 24, 12, 0, 0, TimeSpan.Zero);
         var clock = new MutableTimeProvider(now);
         await using var sources = new PostgresDataSources(
@@ -773,7 +794,7 @@ switch (scenario)
         Check(AdminCreateUserIntent.TryCreate(new("receipt.user", "Receipt User", "administrador"),
             normalizer, out var intent, out _), "real intent must validate");
         var actor = Guid.Parse("00000000-0000-4000-8000-000000000001");
-        var key = Guid.Parse("123e4567-e89b-42d3-a456-426614174000");
+        var key = Guid.Parse(ExampleRequestId);
         var password = IdentityCreationProtocol.GenerateTemporaryPassword();
         var createdUserId = Guid.Parse("10000000-0000-4000-8000-000000000001");
         var createFactoryCalls = 0;
@@ -1155,14 +1176,18 @@ switch (scenario)
         var sqlLogs = sqlLogProvider.Text;
         var identityConnection = Environment.GetEnvironmentVariable("GDS_TEST_IDENTITY_ADMIN_CONNECTION")!;
         var connectionPassword = new Npgsql.NpgsqlConnectionStringBuilder(identityConnection).Password;
-        Check(sqlLogs.Contains("INSERT INTO public.\"AspNetUsers\"", StringComparison.Ordinal)
-            && !new[]
+        Check(sqlLogs.Contains("Npgsql.Command:", StringComparison.Ordinal)
+            && sqlLogs.Contains("INSERT INTO public.\"AspNetUsers\"", StringComparison.Ordinal)
+            && sqlLogs.Contains("INSERT INTO app.identity_idempotency_receipts", StringComparison.Ordinal)
+            && sqlLogs.Contains("INSERT INTO app.audit_events", StringComparison.Ordinal),
+            "SQL capture must include the user, receipt and audit writes");
+        Check(!new[]
             {
                 key.ToString("D"), "receipt.user", "Receipt User", password, "HASH-ONE",
                 Convert.ToBase64String(initialCiphertext), identityConnection, connectionPassword
             }.Any(secret => !string.IsNullOrEmpty(secret)
                 && sqlLogs.Contains(secret, StringComparison.Ordinal)),
-            "captured SQL/log output must prove execution while excluding key, payload, password, hash, ciphertext and connection material");
+            "captured SQL/log output must exclude key, payload, password, hash, ciphertext and connection material");
         Console.WriteLine("PASS " + scenario);
         break;
     }
@@ -1282,7 +1307,7 @@ switch (scenario)
     }
     case "startup-requires-identity-admin-pool-and-complete-hmac-keys":
     {
-        var complete = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>
+        var complete = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:Postgres"] = "Host=localhost;Database=unused;Username=runtime;Password=unused;SSL Mode=VerifyFull",
             ["ConnectionStrings:IdentityAdmin"] = "Host=localhost;Database=unused;Username=identity;Password=unused;SSL Mode=VerifyFull",
@@ -1314,7 +1339,7 @@ switch (scenario)
     }
     case "rejection-record-requires-stable-code-allowlisted-nonempty-entity-rejected-outcome-and-bounded-metadata":
     {
-        var valid = new IdentitySecurityRejection(IdentitySecurityActions.AuthorizationReject, "permission_denied", null, "authentication", "unknown", "rejected", "  correlation  ", new Dictionary<string,string>{{"reason","policy"}});
+        var valid = new IdentitySecurityRejection(IdentitySecurityActions.AuthorizationReject, "permission_denied", null, "authentication", "unknown", "rejected", "  correlation  ", new Dictionary<string, string> { { "reason", "policy" } });
         Check(IdentitySecurityAudit.Normalize(valid).CorrelationId == "correlation", "correlation must be trimmed");
         foreach (var invalid in new[]
         {
@@ -1333,7 +1358,7 @@ switch (scenario)
     }
     case "rejection-audit-persists-exact-top-level-columns-empty-changes-and-security-context-json":
     {
-        var normalized = IdentitySecurityAudit.Normalize(new(IdentitySecurityActions.AuthorizationReject, "permission_denied", null, "authentication", "unknown", "rejected", new string('c', 140), new Dictionary<string,string>{{"policy",new string('p', 140)}}));
+        var normalized = IdentitySecurityAudit.Normalize(new(IdentitySecurityActions.AuthorizationReject, "permission_denied", null, "authentication", "unknown", "rejected", new string('c', 140), new Dictionary<string, string> { { "policy", new string('p', 140) } }));
         var row = IdentitySecurityAudit.CreateRow(normalized);
         Check(row.Action == IdentitySecurityActions.AuthorizationReject && row.Outcome == "rejected" && row.EntityType == "authentication" && row.EntityId == "unknown", "top-level columns must be mapped explicitly");
         Check(row.ChangesJson == "{}", "changes must be exact empty JSON");
@@ -1348,7 +1373,7 @@ switch (scenario)
     {
         var sink = new CaptureAuditSink();
         var audit = new IdentitySecurityAudit(sink, NullLogger<IdentitySecurityAudit>.Instance);
-        await audit.RecordRejectionAsync(new(IdentitySecurityActions.AuthorizationReject, "permission_denied", null, "authentication", "unknown", "rejected", null, new Dictionary<string,string>()), default);
+        await audit.RecordRejectionAsync(new(IdentitySecurityActions.AuthorizationReject, "permission_denied", null, "authentication", "unknown", "rejected", null, new Dictionary<string, string>()), default);
         Check(sink.IndependentTransactionWrites == 1, "each rejection must request its own independent transaction");
         Console.WriteLine("PASS " + scenario);
         break;
@@ -1356,7 +1381,7 @@ switch (scenario)
     case "rejection-audit-failure-preserves-original-rejection":
     {
         var audit = new IdentitySecurityAudit(new CaptureAuditSink { Fail = true }, NullLogger<IdentitySecurityAudit>.Instance);
-        await audit.RecordRejectionAsync(new(IdentitySecurityActions.AuthorizationReject, "authentication_required", null, "authentication", "unknown", "rejected", null, new Dictionary<string,string>()), default);
+        await audit.RecordRejectionAsync(new(IdentitySecurityActions.AuthorizationReject, "authentication_required", null, "authentication", "unknown", "rejected", null, new Dictionary<string, string>()), default);
         Console.WriteLine("PASS " + scenario);
         break;
     }
@@ -1365,7 +1390,7 @@ switch (scenario)
         foreach (var key in new[] { "body", "password", "cookie", "csrf", "connection", "connectionString" })
         {
             var failed = false;
-            try { _ = IdentitySecurityAudit.Normalize(new(IdentitySecurityActions.ValidationReject, "validation_failed", null, "http_route", "admin-users-create", "rejected", null, new Dictionary<string,string>{{key,"secret"}})); }
+            try { _ = IdentitySecurityAudit.Normalize(new(IdentitySecurityActions.ValidationReject, "validation_failed", null, "http_route", "admin-users-create", "rejected", null, new Dictionary<string, string> { { key, "secret" } })); }
             catch (ArgumentException) { failed = true; }
             Check(failed, "sensitive metadata key must be rejected");
         }
@@ -1615,7 +1640,7 @@ switch (scenario)
             using var message = new HttpRequestMessage(HttpMethod.Post, "/api/admin/users/" + id + "/password-reset");
             message.Headers.Add("X-Harness-Role", role);
             if (cookie is not null) message.Headers.Add("Cookie", $"GDS.AdminStepUp={cookie}");
-            if (key) message.Headers.Add("Idempotency-Key", "123e4567-e89b-42d3-a456-426614174000");
+            if (key) message.Headers.Add("Idempotency-Key", ExampleRequestId);
             message.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
             return await client.SendAsync(message);
         }
@@ -1836,13 +1861,12 @@ switch (scenario)
     {
         Check(IdentityAdministrationStore.EscapeLikeLiteral(@"a%_\z") == @"a\%\_\\z",
             "LIKE wildcard and escape characters must be literal");
-        var source = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "server/IdentityAdministration/IdentityAdministrationStore.cs"));
+        var source = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "server/IdentityAdministration/IdentityAdministrationStore.Directory.cs"));
         Check(source.Contains("""ILIKE @pattern ESCAPE '\'""", StringComparison.Ordinal),
             "search must use parameterized ILIKE with an explicit escape");
         Check(source.Contains("ORDER BY u.\"NormalizedUserName\", u.\"Id\"", StringComparison.Ordinal),
             "ordering must be normalized name then UUID");
-        var directoryProjection = source[source.IndexOf("private static async Task<IReadOnlyList<AdminUserSummary>> ReadPageAsync", StringComparison.Ordinal)..
-            source.IndexOf("private static NpgsqlCommand CreateCommand", StringComparison.Ordinal)];
+        var directoryProjection = source[source.IndexOf("private static async Task<IReadOnlyList<AdminUserSummary>> ReadPageAsync", StringComparison.Ordinal)..source.IndexOf("private static NpgsqlCommand CreateCommand", StringComparison.Ordinal)];
         Check(!directoryProjection.Contains("PasswordHash", StringComparison.Ordinal)
             && !directoryProjection.Contains("SecurityStamp", StringComparison.Ordinal)
             && !directoryProjection.Contains("ConcurrencyStamp", StringComparison.Ordinal),
@@ -1962,7 +1986,7 @@ switch (scenario)
         using var client = new HttpClient { BaseAddress = harness.BaseAddress };
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/admin/users");
         request.Headers.Add("X-Harness-Role", "administrador");
-        request.Headers.Add("Idempotency-Key", "123e4567-e89b-42d3-a456-426614174000");
+        request.Headers.Add("Idempotency-Key", ExampleRequestId);
         request.Headers.Add("Cookie", $"GDS.AdminStepUp={await harness.IssueCookieAsync()}");
         request.Content = new StringContent(JsonSerializer.Serialize(ValidCreateRequest()),
             System.Text.Encoding.UTF8, "application/json");
@@ -1993,7 +2017,7 @@ switch (scenario)
         })
             Check(!AdminCreateUserIntent.TryCreate(invalid, normalizer, out _, out var errors) && errors.Count > 0,
                 "each invalid field set must be rejected");
-        Check(IdentityCreationProtocol.TryParseIdempotencyKey("123e4567-e89b-42d3-a456-426614174000", out _),
+        Check(IdentityCreationProtocol.TryParseIdempotencyKey(ExampleRequestId, out _),
             "canonical lowercase UUID v4 must pass");
         foreach (var invalidKey in new[]
         {
@@ -2025,7 +2049,7 @@ switch (scenario)
     {
         var actual = Convert.ToHexString(IdentityCreationProtocol.KeyHash(
             Guid.Parse("00112233-4455-6677-8899-aabbccddeeff"),
-            Guid.Parse("123e4567-e89b-42d3-a456-426614174000"))).ToLowerInvariant();
+            Guid.Parse(ExampleRequestId))).ToLowerInvariant();
         Check(actual == "62a2b5e4351b21ac9b4446e43682c26070f0ae39cad27d56f960bb96f356b775",
             "shared actor:key UTF-8 vector must match without Guid byte order");
         Console.WriteLine("PASS " + scenario);
@@ -2050,7 +2074,7 @@ switch (scenario)
             using var client = new HttpClient { BaseAddress = harness.BaseAddress };
             using var request = new HttpRequestMessage(HttpMethod.Post, "/api/admin/users");
             request.Headers.Add("X-Harness-Role", "administrador");
-            request.Headers.Add("Idempotency-Key", "123e4567-e89b-42d3-a456-426614174000");
+            request.Headers.Add("Idempotency-Key", ExampleRequestId);
             request.Headers.Add("Cookie", $"GDS.AdminStepUp={await harness.IssueCookieAsync()}");
             request.Content = new StringContent(JsonSerializer.Serialize(ValidCreateRequest()),
                 System.Text.Encoding.UTF8, "application/json");
@@ -2082,7 +2106,7 @@ switch (scenario)
         duplicateRequest.Headers.Add("X-Harness-Role", "administrador");
         duplicateRequest.Headers.TryAddWithoutValidation("Idempotency-Key", new[]
         {
-            "123e4567-e89b-42d3-a456-426614174000",
+            ExampleRequestId,
             "223e4567-e89b-42d3-a456-426614174000"
         });
         duplicateRequest.Headers.Add("Cookie", $"GDS.AdminStepUp={await duplicateHarness.IssueCookieAsync()}");
@@ -2105,7 +2129,7 @@ switch (scenario)
             "local receipt intent must validate");
         var command = new AdminCreateUserCommand(
             Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
-            Guid.Parse("123e4567-e89b-42d3-a456-426614174000"),
+            Guid.Parse(ExampleRequestId),
             intent!, new DateTimeOffset(2026, 10, 24, 12, 0, 0, TimeSpan.Zero), "local-two-store");
         var factoryCalls = 0;
         var created = firstStoreProtocol.CreateNew(command, _ =>
@@ -2129,7 +2153,7 @@ switch (scenario)
     }
     case "same-idempotency-uuid-is-isolated-by-actor":
     {
-        var key = Guid.Parse("123e4567-e89b-42d3-a456-426614174000");
+        var key = Guid.Parse(ExampleRequestId);
         Check(!IdentityCreationProtocol.KeyHash(Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), key)
             .SequenceEqual(IdentityCreationProtocol.KeyHash(Guid.Parse("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"), key)),
             "same idempotency UUID must hash differently for different actors");
@@ -2147,7 +2171,7 @@ switch (scenario)
         {
             NextCreateOutcome = new(AdminCreateUserOutcomeKind.IdempotencyKeyReused)
         };
-        var context = CreateContext("123e4567-e89b-42d3-a456-426614174000");
+        var context = CreateContext(ExampleRequestId);
         var result = await IdentityAdministrationEndpoints.CreateUserAsync(context, ValidCreateRequest(),
             new FakeAntiforgery(false), new FakeRateLimiter(), store, new CaptureRejectionAudit(), normalizer,
             new PasswordHasher<ApplicationUser>(), TimeProvider.System);
@@ -2172,7 +2196,7 @@ switch (scenario)
         {
             NextCreateOutcome = new(AdminCreateUserOutcomeKind.IdempotencyResultExpired)
         };
-        var context = CreateContext("123e4567-e89b-42d3-a456-426614174000");
+        var context = CreateContext(ExampleRequestId);
         var result = await IdentityAdministrationEndpoints.CreateUserAsync(context, ValidCreateRequest(),
             new FakeAntiforgery(false), new FakeRateLimiter(), store, new CaptureRejectionAudit(),
             new UpperInvariantLookupNormalizer(), new PasswordHasher<ApplicationUser>(), TimeProvider.System);
@@ -2204,7 +2228,7 @@ switch (scenario)
     {
         var sink = new CaptureAuditSink { Fail = true };
         var audit = new IdentitySecurityAudit(sink, NullLogger<IdentitySecurityAudit>.Instance);
-        var context = CreateContext("123e4567-e89b-42d3-a456-426614174000");
+        var context = CreateContext(ExampleRequestId);
         var result = await IdentityAdministrationEndpoints.CreateUserAsync(context, ValidCreateRequest(),
             new FakeAntiforgery(true), new FakeRateLimiter(), new FakeAdministrationStore(), audit,
             new UpperInvariantLookupNormalizer(), new PasswordHasher<ApplicationUser>(), TimeProvider.System);
@@ -2221,7 +2245,7 @@ switch (scenario)
         var provider = new EphemeralDataProtectionProvider();
         var protector = provider.CreateProtector(IdentityCreationProtocol.ReceiptProtectorPurpose);
         var plaintext = System.Text.Encoding.UTF8.GetBytes(
-            "temporary-password-never-persisted:123e4567-e89b-42d3-a456-426614174000");
+            "temporary-password-never-persisted:" + ExampleRequestId);
         var firstCiphertext = protector.Protect(plaintext);
         var secondCiphertext = protector.Protect(plaintext);
         Check(!firstCiphertext.SequenceEqual(plaintext)
@@ -2231,7 +2255,7 @@ switch (scenario)
 
         var secretValues = new[]
         {
-            "123e4567-e89b-42d3-a456-426614174000", "alpha.user", "Álpha User",
+            ExampleRequestId, "alpha.user", "Álpha User",
             "TemporarySecret123!", "HASH-SECRET", "CIPHERTEXT-SECRET",
             "Host=private-db;Password=connection-secret"
         };
@@ -2354,14 +2378,14 @@ switch (scenario)
             "\"1.0\"", "\"1e0\"", "\"9223372036854775808\""
         };
         foreach (var suffix in new[] { "role", "status" })
-        foreach (var invalid in invalidVersions)
-        {
-            using var rejected = await SendMutationAsync(client, cookie, suffix, Body(suffix, invalid));
-            using var json = JsonDocument.Parse(await rejected.Content.ReadAsStringAsync());
-            Check(rejected.StatusCode == HttpStatusCode.BadRequest
-                && json.RootElement.GetProperty("code").GetString() == "validation_failed",
-                "both routes must reject every noncanonical management-version boundary without coercion");
-        }
+            foreach (var invalid in invalidVersions)
+            {
+                using var rejected = await SendMutationAsync(client, cookie, suffix, Body(suffix, invalid));
+                using var json = JsonDocument.Parse(await rejected.Content.ReadAsStringAsync());
+                Check(rejected.StatusCode == HttpStatusCode.BadRequest
+                    && json.RootElement.GetProperty("code").GetString() == "validation_failed",
+                    "both routes must reject every noncanonical management-version boundary without coercion");
+            }
         using (var invalidBoolean = await SendMutationAsync(client, cookie, "status",
             "{\"isActive\":\"true\",\"expectedManagementVersion\":\"1\"}"))
             Check(invalidBoolean.StatusCode == HttpStatusCode.BadRequest,
@@ -2413,26 +2437,26 @@ switch (scenario)
         Check(store.MutationCalls == 0 && quota.Calls == 0,
             "invalid typed input must reject before quota and store access");
         foreach (var suffix in new[] { "role", "status" })
-        foreach (var (versionText, versionValue) in new[]
-        {
+            foreach (var (versionText, versionValue) in new[]
+            {
             ("1", 1L),
             (exactVersion, 9007199254740993L),
             ("9223372036854775807", long.MaxValue)
         })
-        {
-            using var accepted = await SendMutationAsync(
-                client, cookie, suffix, Body(suffix, JsonSerializer.Serialize(versionText)));
-            var acceptedText = await accepted.Content.ReadAsStringAsync();
-            using var acceptedJson = JsonDocument.Parse(acceptedText);
-            var command = store.MutationCommands.Last();
-            Check(accepted.StatusCode == HttpStatusCode.OK
-                && acceptedJson.RootElement.GetProperty("managementVersion").GetString() == versionText
-                && command.Kind == (suffix == "role" ? AdminUserMutationKind.Role : AdminUserMutationKind.Status)
-                && command.Intent.ExpectedManagementVersionText == versionText
-                && command.Intent.ExpectedManagementVersion == versionValue
-                && acceptedText.Contains("\"managementVersion\":\"" + versionText + "\"", StringComparison.Ordinal),
-                "both routes must preserve valid >2^53 and signed-long-maximum strings end to end");
-        }
+            {
+                using var accepted = await SendMutationAsync(
+                    client, cookie, suffix, Body(suffix, JsonSerializer.Serialize(versionText)));
+                var acceptedText = await accepted.Content.ReadAsStringAsync();
+                using var acceptedJson = JsonDocument.Parse(acceptedText);
+                var command = store.MutationCommands.Last();
+                Check(accepted.StatusCode == HttpStatusCode.OK
+                    && acceptedJson.RootElement.GetProperty("managementVersion").GetString() == versionText
+                    && command.Kind == (suffix == "role" ? AdminUserMutationKind.Role : AdminUserMutationKind.Status)
+                    && command.Intent.ExpectedManagementVersionText == versionText
+                    && command.Intent.ExpectedManagementVersion == versionValue
+                    && acceptedText.Contains("\"managementVersion\":\"" + versionText + "\"", StringComparison.Ordinal),
+                    "both routes must preserve valid >2^53 and signed-long-maximum strings end to end");
+            }
         Check(store.MutationCalls == 6 && quota.Calls == 6,
             "only the six valid route/version combinations may consume quota or reach the store");
         Console.WriteLine("PASS " + scenario);
@@ -2449,8 +2473,8 @@ switch (scenario)
             AdminUserMutationOutcomeKind.LastActiveAdministrator
         };
         foreach (var _ in new[] { "role", "status" })
-        foreach (var outcome in matrixOutcomes)
-            store.MutationOutcomes.Enqueue(new(outcome));
+            foreach (var outcome in matrixOutcomes)
+                store.MutationOutcomes.Enqueue(new(outcome));
         var audit = new CaptureRejectionAudit();
         await using var harness = await StepUpHttpHarness.StartAsync(
             args[1] + ".task12-matrix", TimeProvider.System, audit, store,
@@ -2465,17 +2489,17 @@ switch (scenario)
             (HttpStatusCode.Conflict, "last_active_administrator")
         };
         foreach (var suffix in new[] { "role", "status" })
-        for (var index = 0; index < expected.Length; index++)
-        {
-            var body = suffix == "role"
-                ? "{\"role\":\"validador\",\"expectedManagementVersion\":\"7\"}"
-                : "{\"isActive\":false,\"expectedManagementVersion\":\"7\"}";
-            using var response = await SendMutationAsync(client, cookie, suffix, body);
-            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            Check(response.StatusCode == expected[index].Item1
-                && json.RootElement.GetProperty("code").GetString() == expected[index].Item2,
-                "missing, stale, self and last-admin outcomes must retain their exact status/code matrix");
-        }
+            for (var index = 0; index < expected.Length; index++)
+            {
+                var body = suffix == "role"
+                    ? "{\"role\":\"validador\",\"expectedManagementVersion\":\"7\"}"
+                    : "{\"isActive\":false,\"expectedManagementVersion\":\"7\"}";
+                using var response = await SendMutationAsync(client, cookie, suffix, body);
+                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                Check(response.StatusCode == expected[index].Item1
+                    && json.RootElement.GetProperty("code").GetString() == expected[index].Item2,
+                    "missing, stale, self and last-admin outcomes must retain their exact status/code matrix");
+            }
         Check(audit.Rejections.Count == 8
             && audit.Rejections.Select(item => item.Code).SequenceEqual(
                 expected.Select(item => item.Item2).Concat(expected.Select(item => item.Item2)))
@@ -2646,13 +2670,16 @@ async Task<HttpResponseMessage> SendMutationAsync(
         client, stepUpCookie, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", suffix, json);
 
 async Task<HttpResponseMessage> SendMutationToTargetAsync(
-    HttpClient client, string stepUpCookie, string targetId, string suffix, string json)
+    HttpClient client, string stepUpCookie, string targetId, string suffix, string json,
+    string? actorSession = null)
 {
     var encodedTargetId = Uri.EscapeDataString(targetId);
     using var request = new HttpRequestMessage(HttpMethod.Put,
         $"/api/admin/users/{encodedTargetId}/{suffix}");
-    request.Headers.Add("X-Harness-Role", "administrador");
-    request.Headers.Add("Cookie", $"GDS.AdminStepUp={stepUpCookie}");
+    if (actorSession is null)
+        request.Headers.Add("X-Harness-Role", "administrador");
+    var session = actorSession is null ? string.Empty : $"GDS.Session={actorSession}; ";
+    request.Headers.Add("Cookie", $"{session}GDS.AdminStepUp={stepUpCookie}");
     request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
     return await client.SendAsync(request);
 }
@@ -2787,9 +2814,27 @@ async Task<Npgsql.NpgsqlConnection> OpenControlConnection()
 sealed class CaptureLogProvider : ILoggerProvider
 {
     private readonly ConcurrentQueue<string> _entries = new();
+    private readonly ActivityListener _commands;
+
+    public CaptureLogProvider()
+    {
+        // Explicit Npgsql data sources emit command activities independently of legacy connection logging.
+        _commands = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Npgsql",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = activity =>
+            {
+                if (activity.GetTagItem("db.query.text") is string sql)
+                    _entries.Enqueue(sql);
+            }
+        };
+        ActivitySource.AddActivityListener(_commands);
+    }
+
     public string Text => string.Join('\n', _entries);
     public ILogger CreateLogger(string categoryName) => new CaptureLogger(categoryName, _entries);
-    public void Dispose() { }
+    public void Dispose() => _commands.Dispose();
 
     private sealed class CaptureLogger(
         string category,
@@ -3139,16 +3184,14 @@ sealed class StepUpHttpHarness : IAsyncDisposable
 
 sealed class RealMutationHttpHarness : IAsyncDisposable
 {
-    private const string TargetCookieScheme = "Task12TargetCookie";
+    private const string SessionScheme = "Task12Session";
     private readonly WebApplication _app;
-    private readonly Guid _adminId;
-    public Uri BaseAddress { get; private set; }
+    public Uri BaseAddress { get; }
 
-    private RealMutationHttpHarness(WebApplication app, Uri baseAddress, Guid adminId)
+    private RealMutationHttpHarness(WebApplication app, Uri baseAddress)
     {
         _app = app;
         BaseAddress = baseAddress;
-        _adminId = adminId;
     }
 
     public static async Task<RealMutationHttpHarness> StartAsync(
@@ -3164,10 +3207,8 @@ sealed class RealMutationHttpHarness : IAsyncDisposable
             ApplicationName = typeof(IdentityAdministrationEndpoints).Assembly.GetName().Name
         });
         builder.WebHost.UseUrls("http://127.0.0.1:" + AvailablePortForRealMutation());
-        builder.Services.AddAuthentication("Task12Selector")
-            .AddScheme<AuthenticationSchemeOptions, HarnessAdminAuthenticationHandler>(
-                HarnessAdminAuthenticationHandler.SchemeName, _ => { })
-            .AddCookie(TargetCookieScheme, options =>
+        builder.Services.AddAuthentication(SessionScheme)
+            .AddCookie(SessionScheme, options =>
             {
                 options.Cookie.Name = "GDS.Session";
                 options.Cookie.HttpOnly = true;
@@ -3194,13 +3235,6 @@ sealed class RealMutationHttpHarness : IAsyncDisposable
                     else
                         context.ShouldRenew = false;
                 };
-            })
-            .AddPolicyScheme("Task12Selector", null, options =>
-            {
-                options.ForwardDefaultSelector = context =>
-                    context.Request.Headers.ContainsKey("X-Harness-Role")
-                        ? HarnessAdminAuthenticationHandler.SchemeName
-                        : TargetCookieScheme;
             });
         builder.Services.AddIdentityAdministrationDirectory();
         builder.Services.RemoveAll<IIdentityAdministrationStore>();
@@ -3232,32 +3266,28 @@ sealed class RealMutationHttpHarness : IAsyncDisposable
         app.MapGet("/api/harness/session-probe", () => Results.NoContent())
             .RequireAuthorization();
         app.MapIdentityAdministrationEndpoints();
-        var result = new RealMutationHttpHarness(
-            app, new Uri(app.Urls.FirstOrDefault() ?? "http://127.0.0.1"),
-            Guid.Parse("00000000-0000-4000-8000-000000000001"));
         await app.StartAsync();
-        result.BaseAddress = new Uri(app.Urls.Single());
-        return result;
+        return new RealMutationHttpHarness(app, new Uri(app.Urls.Single()));
     }
 
-    public async Task<string> IssueStepUpCookieAsync()
+    public async Task<string> IssueStepUpCookieAsync(Guid adminId)
     {
         await using var scope = _app.Services.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<ApplicationIdentityDbContext>();
-        var user = await database.Users.AsNoTracking().SingleAsync(item => item.Id == _adminId);
+        var user = await database.Users.AsNoTracking().SingleAsync(item => item.Id == adminId);
         var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
         scope.ServiceProvider.GetRequiredService<AdminStepUpService>().Issue(context, user);
         return CookieValue(context.Response.Headers.SetCookie.Single()!, AdminStepUpService.CookieName);
     }
 
-    public async Task<string> IssueTargetSessionCookieAsync(Guid targetId)
+    public async Task<string> IssueSessionCookieAsync(Guid userId)
     {
         await using var scope = _app.Services.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<ApplicationIdentityDbContext>();
-        var user = await database.Users.AsNoTracking().SingleAsync(item => item.Id == targetId);
+        var user = await database.Users.AsNoTracking().SingleAsync(item => item.Id == userId);
         var role = await (from membership in database.UserRoles
                           join item in database.Roles on membership.RoleId equals item.Id
-                          where membership.UserId == targetId
+                          where membership.UserId == userId
                           select item.Name!).SingleAsync();
         var principal = new ClaimsPrincipal(new ClaimsIdentity(new[]
         {
@@ -3266,10 +3296,10 @@ sealed class RealMutationHttpHarness : IAsyncDisposable
             new Claim(ClaimTypes.Role, role),
             new Claim(SessionAuthentication.DisplayNameClaim, user.DisplayName),
             new Claim(SessionAuthentication.StampClaim, user.SecurityStamp!),
-            new Claim(SessionAuthentication.MustChangePasswordClaim, "false")
-        }, TargetCookieScheme));
+            new Claim(SessionAuthentication.MustChangePasswordClaim, user.MustChangePassword ? "true" : "false")
+        }, SessionScheme));
         var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
-        await context.SignInAsync(TargetCookieScheme, principal,
+        await context.SignInAsync(SessionScheme, principal,
             new AuthenticationProperties { IsPersistent = true, ExpiresUtc = DateTimeOffset.UtcNow.AddHours(1) });
         return CookieValue(context.Response.Headers.SetCookie.Single()!, "GDS.Session");
     }

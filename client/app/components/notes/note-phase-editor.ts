@@ -1,3 +1,7 @@
+import { phaseLimits } from '../../core/models/phase-number';
+import { createPhaseForm, loadDraft, captureDraft } from './note-phase-form';
+import { NgTemplateOutlet } from '@angular/common';
+import { hasExplicitOffset, resolveEventTime, siteTimeZones } from '../../core/models/event-time';
 import { I18nService } from '../../core/i18n/i18n.service';
 import {
   Component,
@@ -11,36 +15,18 @@ import {
   ViewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ReactiveFormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { CatalogItem, CatalogKey } from '../../core/models/catalog.model';
-import {
-  DETECTION_LAYERS,
-  detectionLayers,
-  Evidence,
-  Season,
-  Sensor,
-  Soil,
-  StageReview,
-} from '../../core/models/detection.model';
+import { DETECTION_LAYERS, detectionLayers, Evidence } from '../../core/models/detection.model';
 import { Note } from '../../core/models/note.model';
 import {
   emptyPhaseData,
-  EnvironmentDecision,
-  IndicationCollectionSource,
   IndicationSignature,
-  HumanActivity,
-  MitigationIntake,
   NotePhase,
   NotePhaseData,
   notePhaseIssues,
-  NeutralizationResult,
-  ProtectionLevel,
   RadioTechnology,
-  ReconnaissanceIntake,
-  RiskLevel,
-  RouteResult,
-  SurveillanceDeployment,
   SurveillanceMethod,
 } from '../../core/models/note-workflow.model';
 import { CatalogsService } from '../../core/services/catalogs.service';
@@ -51,7 +37,7 @@ import { phaseRequirementSummary } from './phase-requirements';
 
 @Component({
   selector: 'app-note-phase-editor',
-  imports: [ReactiveFormsModule, EvidencePanel, ReferenceReview],
+  imports: [NgTemplateOutlet, ReactiveFormsModule, EvidencePanel, ReferenceReview],
   templateUrl: './note-phase-editor.html',
   styleUrls: [
     './note-phase-editor.less',
@@ -163,146 +149,36 @@ export class NotePhaseEditor {
   @ViewChild(EvidencePanel) evidencePanel?: EvidencePanel;
   private loadedKey = '';
   private loadedContext = '';
-  readonly form = new FormGroup({
-    baseline: new FormControl('', { nonNullable: true, validators: Validators.maxLength(500) }),
-    comparison: new FormControl('', { nonNullable: true, validators: Validators.maxLength(500) }),
-    finding: new FormControl<StageReview['finding']>('pending', { nonNullable: true }),
-    soil: new FormControl<Soil>('unknown', { nonNullable: true }),
-    season: new FormControl<Season>('unknown', { nonNullable: true }),
-    terrainNotes: new FormControl('', {
-      nonNullable: true,
-      validators: Validators.maxLength(2000),
-    }),
-    indicationPlatform: new FormControl<string>('', { nonNullable: true }),
-    blueUasNdaaCompliant: new FormControl(false, { nonNullable: true }),
-    flightDurationMin: new FormControl<number | null>(null, [
-      Validators.min(0.1),
-      Validators.max(43),
-    ]),
-    lidarPointRate: new FormControl<number | null>(null, [
-      Validators.min(640000),
-      Validators.max(5000000),
-    ]),
-    payloadLb: new FormControl<number | null>(null, [Validators.min(0.1), Validators.max(19.1)]),
-    missionSpeedMph: new FormControl<number | null>(null, [
-      Validators.min(0.1),
-      Validators.max(56),
-    ]),
-    windKnots: new FormControl<number | null>(null, [Validators.min(0), Validators.max(23)]),
-    terrainModelReference: new FormControl('', {
-      nonNullable: true,
-      validators: Validators.maxLength(500),
-    }),
-    differentialAnalysisCompleted: new FormControl(false, { nonNullable: true }),
-    surfaceVariationMm: new FormControl<number | null>(null, [
-      Validators.min(0.001),
-      Validators.max(1000),
-    ]),
-    actionableAlertGenerated: new FormControl(false, { nonNullable: true }),
-    personnelNotExposed: new FormControl(false, { nonNullable: true }),
-    coordinateTransferredToVeles: new FormControl(false, { nonNullable: true }),
-    observedAt: new FormControl('', { nonNullable: true, validators: Validators.maxLength(50) }),
-    collectionSource: new FormControl<IndicationCollectionSource>('', { nonNullable: true }),
-    signatures: new FormControl<IndicationSignature[]>([], { nonNullable: true }),
-    alternativeCauses: new FormControl('', {
-      nonNullable: true,
-      validators: Validators.maxLength(2000),
-    }),
-    depressionDepthCm: new FormControl<number | null>(null, [
-      Validators.min(5),
-      Validators.max(15),
-    ]),
-    magneticReadingNt: new FormControl<number | null>(null, [
-      Validators.min(0),
-      Validators.max(100000),
-    ]),
-    gprDepthCm: new FormControl<number | null>(null, [Validators.min(0), Validators.max(30)]),
-    rtkAccuracyCm: new FormControl<number | null>(null, [Validators.min(1), Validators.max(3)]),
-    localizationAccuracyCm: new FormControl<number | null>(null, [
-      Validators.min(0.1),
-      Validators.max(5),
-    ]),
-    probability: new FormControl<RiskLevel>('', { nonNullable: true }),
-    priority: new FormControl<RiskLevel>('', { nonNullable: true }),
-    georeferencedPointReference: new FormControl('', {
-      nonNullable: true,
-      validators: Validators.maxLength(500),
-    }),
-    riskMapReference: new FormControl('', {
-      nonNullable: true,
-      validators: Validators.maxLength(500),
-    }),
-    aiClassificationReference: new FormControl('', {
-      nonNullable: true,
-      validators: Validators.maxLength(500),
-    }),
-    fusionCompleted: new FormControl(false, { nonNullable: true }),
-    observationStartedAt: new FormControl('', {
-      nonNullable: true,
-      validators: Validators.maxLength(50),
-    }),
-    observationEndedAt: new FormControl('', {
-      nonNullable: true,
-      validators: Validators.maxLength(50),
-    }),
-    radioTechnologies: new FormControl<RadioTechnology[]>([], { nonNullable: true }),
-    methods: new FormControl<SurveillanceMethod[]>([], { nonNullable: true }),
-    deployment: new FormControl<SurveillanceDeployment>('', { nonNullable: true }),
-    coveredChannels: new FormControl<number | null>(null, [Validators.min(0), Validators.max(100)]),
-    duplicatedChannelConfiguration: new FormControl(false, { nonNullable: true }),
-    activeDeviceCount: new FormControl<number | null>(null, [
-      Validators.min(0),
-      Validators.max(100000),
-    ]),
-    humanActivity: new FormControl<HumanActivity>('', { nonNullable: true }),
-    environmentDecision: new FormControl<EnvironmentDecision>('', { nonNullable: true }),
-    coordinateReceived: new FormControl(false, { nonNullable: true }),
-    platform: new FormControl<MitigationIntake['platform']>('', { nonNullable: true }),
-    protectionLevel: new FormControl<ProtectionLevel>('', { nonNullable: true }),
-    personnelProtectionConfirmed: new FormControl(false, { nonNullable: true }),
-    equipmentProtectionConfirmed: new FormControl(false, { nonNullable: true }),
-    detectionAssets: new FormControl<number | null>(null, [Validators.min(0), Validators.max(100)]),
-    interrogationAssets: new FormControl<number | null>(null, [
-      Validators.min(0),
-      Validators.max(100),
-    ]),
-    gprCoverageOverlap: new FormControl(false, { nonNullable: true }),
-    safetyMarginM: new FormControl<number | null>(null, [
-      Validators.min(0.1),
-      Validators.max(100000),
-    ]),
-    remoteInterrogationCompleted: new FormControl(false, { nonNullable: true }),
-    artifactType: new FormControl('', { nonNullable: true, validators: Validators.maxLength(500) }),
-    orientation: new FormControl('', { nonNullable: true, validators: Validators.maxLength(500) }),
-    activationMechanism: new FormControl('', {
-      nonNullable: true,
-      validators: Validators.maxLength(500),
-    }),
-    eodHandoffReference: new FormControl('', {
-      nonNullable: true,
-      validators: Validators.maxLength(500),
-    }),
-    neutralizationResult: new FormControl<NeutralizationResult>('', { nonNullable: true }),
-    routeResult: new FormControl<RouteResult>('', { nonNullable: true }),
-    techintComposition: new FormControl('', {
-      nonNullable: true,
-      validators: Validators.maxLength(2000),
-    }),
-    techintManufacture: new FormControl('', {
-      nonNullable: true,
-      validators: Validators.maxLength(2000),
-    }),
-    techintSignature: new FormControl('', {
-      nonNullable: true,
-      validators: Validators.maxLength(2000),
-    }),
-    catalogFeedbackReference: new FormControl('', {
-      nonNullable: true,
-      validators: Validators.maxLength(500),
-    }),
+  readonly siteTimeZones = siteTimeZones;
+  readonly hasExplicitOffset = hasExplicitOffset;
+  readonly timeWarning = computed(() => {
+    const { indications, surveillance } = this.draft();
+    const first = this.phase().stage === 'indications';
+    const zone = first ? indications.eventTimeZone : surveillance.eventTimeZone;
+    const values = first
+      ? [indications.observedAt]
+      : [surveillance.observationStartedAt, surveillance.observationEndedAt];
+    const times = values.map((value) => resolveEventTime(value, zone));
+    if (values.some((value, index) => value && times[index] === null)) {
+      const ui = this.dictionary.workflow.presentation;
+      return zone ? ui.invalidSiteTime : ui.chooseZone;
+    }
+    const [start, end] = times;
+    return start != null && end != null && start > end
+      ? this.dictionary.api.errors['event_period_inverted']
+      : '';
   });
+  readonly limits = phaseLimits;
+  readonly form = createPhaseForm();
 
   constructor() {
+    const { signatures, depressionDepthCm, deployment, coveredChannels } = this.form.controls;
+    signatures.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
+      depressionDepthCm.updateValueAndValidity({ onlySelf: true, emitEvent: false });
+    });
+    deployment.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
+      coveredChannels.updateValueAndValidity({ onlySelf: true, emitEvent: false });
+    });
     this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
       this.capture();
       this.reviewDirty.set(true);
@@ -319,34 +195,8 @@ export class NotePhaseEditor {
       this.loadedContext = context;
       // Creating the incident returns empty server phases; local drafts still belong to this session.
       if (preserveDraft) return;
-      const defaults = emptyPhaseData();
-      const loaded = structuredClone(phase.data);
-      const data = {
-        ...defaults,
-        ...loaded,
-        indications: {
-          ...defaults.indications,
-          ...loaded.indications,
-          signatures: loaded.indications?.signatures ?? [],
-        },
-        reconnaissance: { ...defaults.reconnaissance, ...loaded.reconnaissance },
-        surveillance: { ...defaults.surveillance, ...loaded.surveillance },
-        mitigation: { ...defaults.mitigation, ...loaded.mitigation },
-      };
-      this.form.reset(
-        {
-          ...data.review,
-          soil: data.soil,
-          season: data.season,
-          terrainNotes: data.terrainNotes,
-          ...data.indications,
-          indicationPlatform: data.indications.platform,
-          ...data.reconnaissance,
-          ...data.surveillance,
-          ...data.mitigation,
-        },
-        { emitEvent: false },
-      );
+      const { data, values } = loadDraft(phase.stage, phase.data);
+      this.form.reset(values, { emitEvent: false });
       this.draft.set(data);
       this.reviewDirty.set(false);
       this.pendingEvidence.set(false);
@@ -546,84 +396,8 @@ export class NotePhaseEditor {
     }
   }
   private capture() {
+    const stage = this.phase().stage;
     const value = this.form.getRawValue();
-    this.draft.update((data) => ({
-      ...data,
-      review: {
-        ...data.review,
-        baseline: value.baseline,
-        comparison: value.comparison,
-        finding: value.finding,
-      },
-      soil: value.soil,
-      season: value.season,
-      terrainNotes: value.terrainNotes,
-      indications: {
-        platform: value.indicationPlatform,
-        blueUasNdaaCompliant: value.blueUasNdaaCompliant,
-        flightDurationMin: value.flightDurationMin,
-        lidarPointRate: value.lidarPointRate,
-        payloadLb: value.payloadLb,
-        missionSpeedMph: value.missionSpeedMph,
-        windKnots: value.windKnots,
-        terrainModelReference: value.terrainModelReference,
-        differentialAnalysisCompleted: value.differentialAnalysisCompleted,
-        surfaceVariationMm: value.surfaceVariationMm,
-        actionableAlertGenerated: value.actionableAlertGenerated,
-        personnelNotExposed: value.personnelNotExposed,
-        coordinateTransferredToVeles: value.coordinateTransferredToVeles,
-        observedAt: value.observedAt,
-        collectionSource: value.collectionSource,
-        signatures: value.signatures,
-        alternativeCauses: value.alternativeCauses,
-        depressionDepthCm: value.depressionDepthCm,
-      },
-      reconnaissance: {
-        magneticReadingNt: value.magneticReadingNt,
-        gprDepthCm: value.gprDepthCm,
-        rtkAccuracyCm: value.rtkAccuracyCm,
-        localizationAccuracyCm: value.localizationAccuracyCm,
-        probability: value.probability,
-        priority: value.priority,
-        georeferencedPointReference: value.georeferencedPointReference,
-        riskMapReference: value.riskMapReference,
-        aiClassificationReference: value.aiClassificationReference,
-        fusionCompleted: value.fusionCompleted,
-      } as ReconnaissanceIntake,
-      surveillance: {
-        observationStartedAt: value.observationStartedAt,
-        observationEndedAt: value.observationEndedAt,
-        radioTechnologies: value.radioTechnologies,
-        methods: value.methods,
-        deployment: value.deployment,
-        coveredChannels: value.coveredChannels,
-        duplicatedChannelConfiguration: value.duplicatedChannelConfiguration,
-        activeDeviceCount: value.activeDeviceCount,
-        humanActivity: value.humanActivity,
-        environmentDecision: value.environmentDecision,
-      },
-      mitigation: {
-        coordinateReceived: value.coordinateReceived,
-        platform: value.platform,
-        protectionLevel: value.protectionLevel,
-        personnelProtectionConfirmed: value.personnelProtectionConfirmed,
-        equipmentProtectionConfirmed: value.equipmentProtectionConfirmed,
-        detectionAssets: value.detectionAssets,
-        interrogationAssets: value.interrogationAssets,
-        gprCoverageOverlap: value.gprCoverageOverlap,
-        safetyMarginM: value.safetyMarginM,
-        remoteInterrogationCompleted: value.remoteInterrogationCompleted,
-        artifactType: value.artifactType,
-        orientation: value.orientation,
-        activationMechanism: value.activationMechanism,
-        eodHandoffReference: value.eodHandoffReference,
-        neutralizationResult: value.neutralizationResult,
-        routeResult: value.routeResult,
-        techintComposition: value.techintComposition,
-        techintManufacture: value.techintManufacture,
-        techintSignature: value.techintSignature,
-        catalogFeedbackReference: value.catalogFeedbackReference,
-      },
-    }));
+    this.draft.update((data) => captureDraft(stage, data, value));
   }
 }

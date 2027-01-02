@@ -10,10 +10,8 @@ namespace Notes.Api.Auth;
 
 public static class IdentityServiceCollectionExtensions
 {
-    public static IServiceCollection AddPersistedIdentity(this IServiceCollection services)
+    public static IServiceCollection AddIdentityPolicy(this IServiceCollection services)
     {
-        services.AddDbContext<ApplicationIdentityDbContext>((provider, options) =>
-            options.UseNpgsql(provider.GetRequiredService<PostgresDataSources>().Primary));
         services.AddIdentityCore<ApplicationUser>(options =>
         {
             // The existing SQL is the seven-table Identity model (no passkeys).
@@ -36,6 +34,14 @@ public static class IdentityServiceCollectionExtensions
             options.CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV3;
             options.IterationCount = 210_000;
         });
+        return services;
+    }
+
+    public static IServiceCollection AddPersistedIdentity(this IServiceCollection services)
+    {
+        services.AddDbContext<ApplicationIdentityDbContext>((provider, options) =>
+            options.UseNpgsql(provider.GetRequiredService<PostgresDataSources>().Primary));
+        services.AddIdentityPolicy();
         services.AddScoped<RuntimeIdentityStore>();
         services.AddScoped<AuthenticationService>();
         services.AddSingleton<IAuthenticationAuditStore, PostgresAuthenticationAuditStore>();

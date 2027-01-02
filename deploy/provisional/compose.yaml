@@ -14,6 +14,9 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
+      Logging__Console__FormatterName: json
+      Logging__Console__FormatterOptions__UseUtcTimestamp: 'true'
+      Logging__Console__FormatterOptions__TimestampFormat: 'yyyy-MM-ddTHH:mm:ss.fffZ'
       DataProtection__KeyRingPath: /var/lib/mine-app/keys
       Spa__Enabled: 'true'
       HttpSecurity__KnownProxies__0: ${MINE_APP_CADDY_PROXY_IP:?Define la IP de Caddy visible desde el contenedor}

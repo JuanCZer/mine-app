@@ -28,12 +28,23 @@ describe('ChangePasswordPage', () => {
     fixture = TestBed.createComponent(ChangePasswordPage);
     component = fixture.componentInstance;
     fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('main, [role=main]')).toBeNull();
   });
 
   afterEach(() => localStorage.removeItem('mine.ui.language'));
 
+  it('returns to login on cancel without submitting', () => {
+    fixture.nativeElement.querySelector('button.secondary').click();
+    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/login']);
+    expect(changePassword).not.toHaveBeenCalled();
+  });
+
   it('translates a visible validation error without replacing a dirty password form', async () => {
-    component.form.setValue({ currentPassword: 'actual', newPassword: 'corta', confirmation: 'corta' });
+    component.form.setValue({
+      currentPassword: 'actual',
+      newPassword: 'corta',
+      confirmation: 'corta',
+    });
     component.form.markAsDirty();
     await component.submit();
     fixture.detectChanges();
@@ -62,13 +73,21 @@ describe('ChangePasswordPage', () => {
 
   it('shows a length error when the new password exceeds 128 characters', () => {
     const password = 'a'.repeat(129);
-    component.form.setValue({ currentPassword: 'actual', newPassword: password, confirmation: password });
+    component.form.setValue({
+      currentPassword: 'actual',
+      newPassword: password,
+      confirmation: password,
+    });
     component.submit();
     expect(component.error()).toContain('15 y 128');
   });
 
   it('shows an error when confirmation differs', () => {
-    component.form.setValue({ currentPassword: 'actual', newPassword: 'contraseña-segura', confirmation: 'otra-contraseña-segura' });
+    component.form.setValue({
+      currentPassword: 'actual',
+      newPassword: 'contraseña-segura',
+      confirmation: 'otra-contraseña-segura',
+    });
     component.submit();
     expect(component.error()).toContain('coincidir');
     fixture.detectChanges();
@@ -85,7 +104,11 @@ describe('ChangePasswordPage', () => {
 
   it('marks an overly long password invalid and associates its error', () => {
     const password = 'a'.repeat(129);
-    component.form.setValue({ currentPassword: 'actual', newPassword: password, confirmation: password });
+    component.form.setValue({
+      currentPassword: 'actual',
+      newPassword: password,
+      confirmation: password,
+    });
     component.submit();
     fixture.detectChanges();
     const input = fixture.nativeElement.querySelector('#newPassword') as HTMLInputElement;
@@ -95,7 +118,11 @@ describe('ChangePasswordPage', () => {
 
   it('does not promise a fixed retry time on rate limiting', async () => {
     changePassword.mockRejectedValue(new HttpErrorResponse({ status: 429 }));
-    component.form.setValue({ currentPassword: 'actual', newPassword: 'contraseña-segura', confirmation: 'contraseña-segura' });
+    component.form.setValue({
+      currentPassword: 'actual',
+      newPassword: 'contraseña-segura',
+      confirmation: 'contraseña-segura',
+    });
     await component.submit();
     expect(component.error()).toContain('límite de intentos');
     expect(component.error()).not.toContain('un minuto');
@@ -104,14 +131,22 @@ describe('ChangePasswordPage', () => {
   it.each([15, 128])('accepts %i Unicode characters', async (length) => {
     const password = '🔒'.repeat(length);
     changePassword.mockResolvedValue(undefined);
-    component.form.setValue({ currentPassword: 'actual', newPassword: password, confirmation: password });
+    component.form.setValue({
+      currentPassword: 'actual',
+      newPassword: password,
+      confirmation: password,
+    });
     await component.submit();
     expect(changePassword).toHaveBeenCalledWith('actual', password, password);
   });
 
   it.each([14, 129])('rejects %i Unicode characters', async (length) => {
     const password = '🔒'.repeat(length);
-    component.form.setValue({ currentPassword: 'actual', newPassword: password, confirmation: password });
+    component.form.setValue({
+      currentPassword: 'actual',
+      newPassword: password,
+      confirmation: password,
+    });
     await component.submit();
     expect(changePassword).not.toHaveBeenCalled();
     expect(component.error()).toContain('15 y 128');

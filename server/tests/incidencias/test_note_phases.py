@@ -46,7 +46,7 @@ def complete_data(stage):
             actionableAlertGenerated=True,
             personnelNotExposed=True,
             coordinateTransferredToVeles=True,
-            observedAt='2026-09-20T10:30',
+            eventTimeZone='America/Monterrey', observedAt='2026-09-20T10:30',
             collectionSource='if1200a-lidar-rgb-ir',
             signatures=['surface-removal', 'vegetation-change'],
             alternativeCauses='Se consideró erosión y actividad agrícola; la comparación diferencial requiere reconocimiento.',
@@ -65,7 +65,7 @@ def complete_data(stage):
             fusionCompleted=True,
         ),
         surveillance=dict(
-            observationStartedAt='2026-09-20T11:00',
+            eventTimeZone='America/Monterrey', observationStartedAt='2026-09-20T11:00',
             observationEndedAt='2026-09-20T11:45',
             radioTechnologies=['4G', '5G'],
             methods=['imsi-imei-tmsi-capture', 'precision-mapping', 'uav-camera-feed'],
@@ -170,6 +170,61 @@ class PhaseApiTests(unittest.TestCase):
     def setUp(self):
         status, self.note = self.request('POST', '/api/notes', BASE)
         self.assertEqual(status, 200)
+
+    def test_unexpected_error_is_sanitized_and_correlates_to_one_log(self):
+        original = self.data_path.read_bytes()
+        try:
+            self.data_path.write_text('private-malformed-test-sentinel')
+            with self.assertRaises(urllib.error.HTTPError) as failed:
+                authenticated_request(self.url, 'GET', '/api/notes')
+            with failed.exception as error:
+                self.assertEqual(error.code, 503)
+                body = json.load(error)
+                self.assertEqual(body['code'], 'service_unavailable')
+                self.assertNotIn('sentinel', str(body))
+                self.assertTrue(body.get('traceId'))
+                self.assertEqual(body['traceId'], error.headers.get('X-Correlation-ID'))
+                log = Path(self.log.name).read_text()
+                events = [line for line in log.splitlines() if 'API operation failed' in line and body['traceId'] in line]
+                self.assertEqual(len(events), 1)
+                self.assertNotIn('sentinel', events[0])
+        finally:
+            self.data_path.write_bytes(original)
+
+    def test_incident_correlation_is_internal_and_distinct_per_request(self):
+        ids = set()
+        for method, path, body in [('POST', '/api/notes', BASE), ('GET', '/api/notes', None)]:
+            with authenticated_request(self.url, method, path, body) as response:
+                identifier = response.headers.get('X-Correlation-ID')
+                self.assertTrue(identifier and len(identifier) <= 128)
+                ids.add(identifier)
+        self.assertEqual(len(ids), 2)
+
+    def test_summary_filters_before_paging_with_owner_scope_and_stable_ties(self):
+        from urllib.parse import urlencode
+        stamp = '2026-01-01T00:00:00Z'
+        own = [dict(self.note, id=f'page-{i:03}', updatedAt=stamp, title='Página', content='Texto %_',
+                    state='Corredor único' if i==100 else 'Área') for i in range(101)]
+        foreign = dict(own[-1], userId='22222222-2222-4222-8222-222222222222', id='other')
+        self.addCleanup(self.data_path.write_bytes, self.data_path.read_bytes())
+        self.data_path.write_text(json.dumps(own + [foreign]))
+        def page(**query):
+            status, data = self.request('GET', '/api/notes/summaries/page?' + urlencode(query))
+            self.assertEqual(status, 200)
+            return data
+        first = page(limit=100)
+        self.assertEqual(len(first['items']), 100)
+        self.assertNotIn('workflow', first['items'][0])
+        self.assertNotIn('userId', first['items'][0])
+        self.assertEqual(first['items'][0]['currentStage'], 'indications')
+        last = page(limit=100, after=first['nextCursor'])
+        self.assertIsNone(last['nextCursor'])
+        self.assertEqual([i['id'] for i in first['items'] + last['items']], [i['id'] for i in own])
+        self.assertEqual([i['id'] for i in page(q='ÚNICO')['items']], ['page-100'])
+        self.assertEqual(len(page(q='%_',limit=10)['items']), 10)
+        self.assertEqual(page(q='missing')['items'], [])
+        for invalid in ['after=malformed', 'limit=0', 'limit=501']:
+            self.assertEqual(self.request('GET', '/api/notes/summaries/page?' + invalid)[0],400)
 
     def test_localizable_input_and_workflow_errors_keep_legacy_fields(self):
         status, invalid = self.request('POST', '/api/notes', dict(BASE, title=''))
@@ -325,6 +380,58 @@ class PhaseApiTests(unittest.TestCase):
                 self.assertEqual(response.status, 200)
                 self.assertIn('sectors', json.load(response))
 
+    def test_shared_map_contract_preserves_private_history_and_write_ownership(self):
+        self.advance_to('reconnaissance')
+        self.save('surveillance')
+        other = '22222222-2222-4222-8222-222222222222'
+        public_id = self.note['id']
+        personal = '/api/notes/' + public_id
+        detail = '/api/map/incidents/' + public_id
+        points = '/api/map/incidents?west=-103&south=19&east=-101&north=20'
+        stage = self.path('reconnaissance')
+        revision = self.note['revision']
+        for path in ('/api/map/sectors', points, detail, '/api/notes', personal):
+            with self.subTest(anonymous=path):
+                with self.assertRaises(urllib.error.HTTPError) as rejected:
+                    urllib.request.urlopen(self.url + path, timeout=5).close()
+                with rejected.exception as response:
+                    self.assertEqual(response.code, 401)
+
+        for role in ('operador', 'validador', 'administrador'):
+            with self.subTest(role=role):
+                def read(path):
+                    with authenticated_request(self.url, 'GET', path, user=other, role=role) as response:
+                        return json.load(response)
+
+                self.assertNotIn(public_id, [item['id'] for item in read('/api/notes')])
+                point = next(item for item in read(points)['items'] if item['id'] == public_id)
+                self.assertEqual(set(point), {'id', 'title', 'content', 'state', 'latitude',
+                                              'longitude', 'status', 'createdAt'})
+                shared = read(detail)
+                self.assertEqual(set(shared), {'id', 'userId', 'title', 'content', 'state', 'altitude',
+                                               'longitude', 'createdAt', 'updatedAt', 'workflow', 'revision'})
+                self.assertEqual(shared, self.note)
+                phases = shared['workflow']['phases']
+                self.assertIsNotNone(phases[0]['catalogSnapshot'])
+                selections = phases[0]['catalogSnapshot']['selections']
+                self.assertIn(('soils', 'andosol'), [(s['catalogKey'], s['code']) for s in selections])
+                self.assertEqual(phases[0]['validatedBy'], TEST_USER)
+                self.assertIsNone(phases[2]['validatedAt'])
+                self.assertTrue(phases[2]['data']['evidence'])
+                self.assertTrue(shared['workflow']['history'])
+                for method, path, body, expected in (
+                    ('GET', personal, None, 404),
+                    ('PUT', personal, dict(BASE, expectedRevision=revision), 404),
+                    ('PUT', stage, dict(expectedRevision=revision, data=complete_data('reconnaissance')), 404),
+                    ('POST', stage + '/validate', dict(expectedRevision=revision), 403 if role == 'operador' else 404),
+                    ('DELETE', f'{personal}?expectedRevision={revision}', None, 404),
+                ):
+                    with self.assertRaises(urllib.error.HTTPError) as rejected:
+                        authenticated_request(self.url, method, path, body, user=other, role=role).close()
+                    with rejected.exception as response:
+                        self.assertEqual(response.code, expected, (role, method, path))
+                self.assertEqual(self.request('GET', personal), (200, self.note))
+
     def test_map_counts_distinct_incidents_within_one_kilometer(self):
         data = json.loads(self.data_path.read_text())
         base = next(note for note in data if note['id'] == self.note['id'])
@@ -459,6 +566,125 @@ class PhaseApiTests(unittest.TestCase):
         for previous in STAGES[:STAGES.index(stage)]:
             self.save(previous)
             self.assertEqual(self.validate(previous)[0], 200)
+
+    def test_local_times_require_an_explicit_unambiguous_site_zone_for_validation(self):
+        data = complete_data('indications')
+        for zone, local in [('', '2026-11-01T01:30'), ('America/New_York', '2026-11-01T01:30'),
+                            ('America/New_York', '2026-03-08T02:30')]:
+            data['indications'].update(eventTimeZone=zone, observedAt=local)
+            self.save('indications', data)
+            status, result = self.validate('indications')
+            self.assertEqual(status, 422)
+            self.assertIn('comparison_time_required', [item['code'] for item in result['issueDetails']])
+        data['indications'].update(eventTimeZone='America/Monterrey', observedAt='2026-09-20T12:00',
+                                  flightDurationMin=0.05, missionSpeedMph=0.05, payloadLb=0.0001)
+        self.save('indications', data)
+        self.assertEqual(self.note['workflow']['phases'][0]['data']['indications']['eventTimeZone'], 'America/Monterrey')
+        self.assertEqual(self.validate('indications')[0], 200)
+
+    def test_shared_numeric_boundaries_minimum_and_optional_inputs(self):
+        self.check_numeric_boundaries('low')
+
+    def test_shared_numeric_boundaries_maximum_and_draft_limits(self):
+        self.check_numeric_boundaries('high')
+
+    def check_numeric_boundaries(self, edge):
+        # Same examples exercised through the Angular controls and requirement summary.
+        cases = json.loads((ROOT/'client/app/components/notes/phase-boundaries.spec.json').read_text())
+        for stage in STAGES:
+            data = complete_data(stage)
+            values = data[stage]
+            if stage == 'surveillance':
+                if edge == 'low':
+                    values['coveredChannels'] = 3
+                    self.save(stage, data)
+                    status, response = self.validate(stage)
+                    self.assertEqual(status, 422)
+                    self.assertEqual([item['code'] for item in response['issueDetails']],
+                                     ['duplicated_channels_required'])
+                values['duplicatedChannelConfiguration'] = False
+            for case in cases[stage]:
+                field = case['field']
+                bad = [-1] if edge == 'low' else [case['draftMax'] + 1]
+                if edge == 'high' and case.get('integer'):
+                    bad.append(case['low'] + 0.5)
+                for value in bad:
+                    with self.subTest(stage=stage, field=field, value=value):
+                        draft = dict(data, **{stage: dict(values, **{field: value})})
+                        status, _ = self.request('PUT', self.path(stage),
+                                                 dict(data=draft, expectedRevision=self.note['revision']))
+                        self.assertEqual(status, 400)
+            # Empty values and weaker bounds are valid drafts. Only validation requires completion.
+            invalid = {}
+            for case in cases[stage]:
+                if edge == 'low':
+                    invalid[case['field']] = None
+                elif case['high'] < case['draftMax']:
+                    invalid[case['field']] = case['high'] + 1
+                elif case['low'] > 0:
+                    invalid[case['field']] = max(0, case['low'] - 1)
+            values.update(invalid)
+            self.save(stage, data)
+            status, result = self.validate(stage)
+            self.assertEqual(status, 422, stage)
+            self.assertEqual({item['code'] for item in result['issueDetails']},
+                             {case['code'] for case in cases[stage] if case['field'] in invalid})
+            values.update({case['field']: case[edge] for case in cases[stage]})
+            self.save(stage, data)
+            self.assertEqual(self.validate(stage)[0], 200, stage)
+
+    def test_hidden_depression_is_not_a_formal_requirement_without_surface_removal(self):
+        data = complete_data('indications')
+        data['indications'].update(signatures=['vegetation-change'], depressionDepthCm=2)
+        self.save('indications', data)
+        self.assertEqual(self.validate('indications')[0], 200)
+
+    def test_strictly_positive_metrics_accept_maxima_and_explain_zero(self):
+        data = complete_data('indications')
+        limits = dict(flightDurationMin=43, payloadLb=19.1, missionSpeedMph=56)
+        for key, maximum in limits.items():
+            for invalid in (-1, maximum + 0.1):
+                with self.subTest(field=key, value=invalid):
+                    draft = dict(data, indications=dict(data['indications'], **{key: invalid}))
+                    status, _ = self.request('PUT', self.path('indications'),
+                                             dict(data=draft, expectedRevision=self.note['revision']))
+                    self.assertEqual(status, 400)
+        data['indications'].update(dict.fromkeys(limits, 0))
+        self.save('indications', data)
+        status, result = self.validate('indications')
+        self.assertEqual(status, 422)
+        self.assertEqual({item['code'] for item in result['issueDetails']},
+                         {'flight_duration_required', 'payload_required', 'mission_speed_required'})
+        self.assertTrue(all('mayor que 0' in text for text in result['issues']))
+        data['indications'].update(limits)
+        self.save('indications', data)
+        self.assertEqual(self.validate('indications')[0], 200)
+
+    def test_explicit_historical_instants_survive_site_zone_mapping_and_resave(self):
+        data = complete_data('indications')
+        data['indications'].update(observedAt='2026-09-20T16:30Z', eventTimeZone='America/Monterrey')
+        self.save('indications', data)
+        loaded = self.request('GET','/api/notes/'+self.note['id'])[1]['workflow']['phases'][0]['data']
+        loaded['terrainNotes'] = 'Edición posterior'
+        self.save('indications', loaded)
+        self.assertEqual(self.validate('indications')[0],200)
+        self.save('reconnaissance')
+        self.assertEqual(self.validate('reconnaissance')[0],200)
+        mixed = complete_data('surveillance')
+        mixed['surveillance'].update(observationStartedAt='2026-09-20T17:00Z',
+                                     observationEndedAt='2026-09-20T11:45',eventTimeZone='America/Monterrey')
+        self.save('surveillance', mixed)
+        self.assertEqual(self.validate('surveillance')[0],200)
+
+    def test_invalid_zone_and_inverted_period_are_rejected_without_losing_partial_draft(self):
+        data = complete_data('surveillance')
+        data['surveillance']['observationEndedAt'] = ''
+        self.save('surveillance',data)
+        for fields in [dict(eventTimeZone='Not/AZone'), dict(observationEndedAt='2026-09-19T11:00')]:
+            invalid = dict(data, surveillance=dict(data['surveillance'], **fields))
+            status, _ = self.request('PUT',self.path('surveillance'),dict(expectedRevision=self.note['revision'],data=invalid))
+            self.assertEqual(status,400)
+            self.assertEqual(self.request('GET','/api/notes/'+self.note['id'])[1]['revision'],self.note['revision'])
 
     def test_four_phases_are_created_in_order(self):
         self.assertEqual([p['stage'] for p in self.note['workflow']['phases']], STAGES)

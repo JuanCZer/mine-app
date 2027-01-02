@@ -61,7 +61,9 @@ describe('AuthService', () => {
 
   it('replaces cached role and permissions with the refreshed server session', async () => {
     const first = service.ensureSession();
-    http.expectOne('/api/auth/me').flush({ ...user, role: 'administrador', permissions: ['users:provision'] });
+    http
+      .expectOne('/api/auth/me')
+      .flush({ ...user, role: 'administrador', permissions: ['users:provision'] });
     await first;
     const refreshed = service.ensureSession(true);
     http.expectOne('/api/auth/me').flush(user);
@@ -136,7 +138,10 @@ describe('AuthService', () => {
     document.cookie = 'XSRF-TOKEN=csrf-test; path=/';
     await Promise.resolve();
     const request = http.expectOne('/api/auth/login');
-    expect(request.request.body).toEqual({ username: 'operador', password: 'una contraseña extensa' });
+    expect(request.request.body).toEqual({
+      username: 'operador',
+      password: 'una contraseña extensa',
+    });
     expect(request.request.headers.has('Authorization')).toBe(false);
     expect(request.request.headers.get('X-XSRF-TOKEN')).toBe('csrf-test');
     request.flush({ user });
@@ -196,10 +201,12 @@ describe('AuthService', () => {
     const result = service.logout();
     http.expectOne('/api/auth/csrf').flush(null);
     await Promise.resolve();
-    http.expectOne('/api/auth/logout').flush(
-      { error: 'No se pudo cerrar la sesión. Reintente.' },
-      { status: 503, statusText: 'Unavailable' },
-    );
+    http
+      .expectOne('/api/auth/logout')
+      .flush(
+        { error: 'No se pudo cerrar la sesión. Reintente.' },
+        { status: 503, statusText: 'Unavailable' },
+      );
 
     await expect(result).rejects.toBeInstanceOf(HttpErrorResponse);
     expect(service.state()).toBe('authenticated');
@@ -258,7 +265,9 @@ describe('AuthService', () => {
     http.expectOne('/api/auth/logout').flush(null, { status: 204, statusText: 'No Content' });
     await logout;
     const accountB = service.ensureSession(true);
-    http.expectOne('/api/auth/me').flush({ ...user, id: '22222222-2222-2222-2222-222222222222', username: 'cuenta-b' });
+    http
+      .expectOne('/api/auth/me')
+      .flush({ ...user, id: '22222222-2222-2222-2222-222222222222', username: 'cuenta-b' });
     await accountB;
 
     expect(localStorage.getItem(legacyKey)).toBe(legacyArchive);

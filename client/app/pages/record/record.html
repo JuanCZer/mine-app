@@ -4,7 +4,7 @@
     <h2>{{ dictionary.map.recordHeading }}</h2>
     <p>{{ dictionary.map.recordIntro }}</p>
   </div>
-  <a routerLink="/incidencias">{{ dictionary.map.newIncident }}</a>
+  <a routerLink="/incidencias" [queryParams]="{ new: 1 }">{{ dictionary.map.newIncident }}</a>
 </section>
 @if (error()) {
   <p role="alert">{{ error() }}</p>
@@ -18,11 +18,12 @@
         type="search"
         [placeholder]="dictionary.map.search"
         [attr.aria-label]="dictionary.map.search"
-        (input)="search.set(query.value)" /></label
+        maxlength="256"
+        (input)="search(query.value)" /></label
     ><strong>{{
       i18n.format(
-        filtered().length === 1 ? dictionary.map.recordCountOne : dictionary.map.recordCount,
-        { count: i18n.number(filtered().length) }
+        records().length === 1 ? dictionary.map.recordCountOne : dictionary.map.recordCount,
+        { count: i18n.number(records().length) }
       )
     }}</strong>
   </header>
@@ -40,7 +41,7 @@
         </tr>
       </thead>
       <tbody>
-        @for (note of filtered(); track note.id) {
+        @for (note of records(); track note.id) {
           <tr>
             <td>
               <strong>{{ note.title || dictionary.map.unidentifiedIncident }}</strong
@@ -77,4 +78,11 @@
       </tbody>
     </table>
   </div>
+  @if (loading()) {
+    <p class="loading" role="status">{{ dictionary.map.loadingRecords }}</p>
+  } @else if (cursor() || error()) {
+    <button class="load-more" type="button" (click)="loadMore()">
+      {{ error() ? dictionary.common.retry : dictionary.map.loadMore }}
+    </button>
+  }
 </section>

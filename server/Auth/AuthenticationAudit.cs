@@ -25,6 +25,8 @@ public sealed class PostgresAuthenticationAuditStore(
     PostgresDataSources database,
     ILogger<PostgresAuthenticationAuditStore> logger) : IAuthenticationAuditStore
 {
+    private static readonly EventId WriteFailed = new(4101, "AuthenticationAuditWriteFailed");
+
     public async Task WriteAsync(AuthenticationAuditRecord record, CancellationToken cancellationToken = default)
     {
         try
@@ -56,7 +58,8 @@ public sealed class PostgresAuthenticationAuditStore(
         }
         catch (Exception exception) when (exception is NpgsqlException or TimeoutException or InvalidOperationException)
         {
-            logger.LogWarning(exception, "Authentication audit write failed.");
+            logger.LogWarning(WriteFailed, "Authentication audit write failed ({Category}) {TraceId}.",
+                exception.GetType().Name, record.CorrelationId);
             throw new AuthenticationAuditUnavailableException(exception);
         }
     }

@@ -1,3 +1,4 @@
+import { of } from 'rxjs';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -81,7 +82,10 @@ describe('Coordinate preview in section 1.1', () => {
         { provide: Router, useValue: { navigate: () => Promise.resolve(true) } },
         {
           provide: ActivatedRoute,
-          useValue: { snapshot: { queryParamMap: convertToParamMap({}) } },
+          useValue: {
+            queryParamMap: of(convertToParamMap({})),
+            snapshot: { queryParamMap: convertToParamMap({}) },
+          },
         },
       ],
     });
@@ -89,7 +93,7 @@ describe('Coordinate preview in section 1.1', () => {
     page = fixture.componentInstance;
     http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
-    http.expectOne('/api/notes').flush([]);
+    http.expectOne('/api/notes/summaries/page?limit=1').flush({ items: [], nextCursor: null });
     await vi.waitFor(() => expect(page.loading()).toBe(false));
     await render();
   });
@@ -244,7 +248,11 @@ describe('Coordinate preview in section 1.1', () => {
   it('loads saved coordinates even with locked fields, and clears them for a new incident', async () => {
     const workflow = emptyNoteWorkflow();
     workflow.phases[0].validatedAt = '2026-12-26T12:00:00Z';
-    page.edit({
+    Object.assign(TestBed.inject(ActivatedRoute).snapshot, {
+      queryParamMap: convertToParamMap({ note: 'saved' }),
+    });
+    const loading = page.load();
+    http.expectOne('/api/notes/saved').flush({
       id: 'saved',
       title: 'Saved',
       content: 'Details',
@@ -256,6 +264,7 @@ describe('Coordinate preview in section 1.1', () => {
       updatedAt: '',
       workflow,
     } as Note);
+    await loading;
     await render();
     await vi.waitFor(() => expect(marker.setLngLat).toHaveBeenCalledWith([-99, 19]));
     expect(input('altitude').disabled).toBe(true);

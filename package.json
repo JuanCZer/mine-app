@@ -17,8 +17,14 @@
     "watch": "ng build --watch --configuration development",
     "pretest": "npm run generate:env",
     "test": "ng test",
+    "test:bundles": "node scripts/verify-bundles.mjs",
     "test:env": "node --test scripts/tests/*.test.mjs",
+    "test:dependencies": "npm audit --omit=dev --audit-level=high && npm audit --audit-level=high",
+    "test:dependencies:server": "dotnet restore server/MineApp.sln --locked-mode --force -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=low -warnaserror:NU1900,NU1902,NU1903,NU1904,NU1905",
+    "test:format": "prettier --check 'client/**/*.{ts,html,less}' && dotnet format whitespace server/MineApp.sln --no-restore --verify-no-changes",
     "test:server": "python3 -m unittest discover -s server/tests -p 'test_*.py'",
+    "test:postgres:native": "dotnet build server/MineApp.Api.csproj -c Release -p:RestoreLockedMode=true --nologo && python3 server/tests/native_incidents_postgres.py",
+    "test:postgres:identity": "python3 server/tests/native_identity_postgres.py",
     "test:postgres:objective4": "python3 server/tests/objective4_postgres_runner.py",
     "test:postgres:user-administration": "python3 server/tests/user_administration_postgres_runner.py"
   },
@@ -36,8 +42,8 @@
     "tslib": "^2.3.0"
   },
   "devDependencies": {
-    "@angular/build": "^22.2.1",
-    "@angular/cli": "^22.2.1",
+    "@angular/build": "^22.3.2",
+    "@angular/cli": "^22.3.2",
     "@angular/compiler-cli": "^22.2.1",
     "jsdom": "^28.0.0",
     "less": "^4.2.0",

@@ -17,7 +17,8 @@ var authType = Required("AuthenticationService");
 var managerType = typeof(UserManager<>).MakeGenericType(userType);
 var dbPath = args[1];
 var password = "Aa1!" + Guid.NewGuid().ToString("N");
-var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> {
+var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+{
     ["ConnectionStrings:Postgres"] = "Host=localhost;Database=unused_test_registration"
 }).Build();
 ServiceProvider Provider()
@@ -66,14 +67,16 @@ switch (args[0])
         {
             dynamic manager = Manager(scope.ServiceProvider);
             dynamic user = await manager.FindByNameAsync("OPERATOR.ONE");
-            Check(user != null && user.Id == id, "account must survive provider recreation");
+            if (user is null) throw new Exception("ASSERT: account missing after provider recreation");
+            Check(user.Id == id, "account must survive provider recreation");
             Check(user.DisplayName == "Operador de prueba" && user.IsActive, "custom fields persisted");
             Check(user.CreatedAt <= user.UpdatedAt, "timestamps persisted");
             Check(await manager.CheckPasswordAsync(user, password), "Identity hash verifies after reopen");
             Check(Convert.FromBase64String((string)user.PasswordHash)[0] == 1, "Identity V3 versioned hash");
             Check(((IList<string>)await manager.GetRolesAsync(user)).Count == 0, "no default roles");
             dynamic loggedIn = await Auth(scope.ServiceProvider).AuthenticateAsync(" operator.one ", password);
-            Check(loggedIn != null && loggedIn.Id == id, "normalized successful authentication");
+            if (loggedIn is null) throw new Exception("ASSERT: authentication failed");
+            Check(loggedIn.Id == id, "normalized successful authentication");
         }
         break;
     case "inactive":
@@ -119,7 +122,7 @@ switch (args[0])
             var output = new StringWriter();
             var commandType = Required("ProvisionUserCommand");
             dynamic command = ActivatorUtilities.CreateInstance(scope.ServiceProvider, commandType);
-            var exitCode = await command.RunAsync(new[] {"--username", "Admin.One", "--display-name", "Administrador", "--role", "administrador"}, new StringReader(password + "\n"), output);
+            var exitCode = await command.RunAsync(new[] { "--username", "Admin.One", "--display-name", "Administrador", "--role", "administrador" }, new StringReader(password + "\n"), output);
             Check(exitCode == 0, "provision succeeds via stdin");
             Check(!output.ToString().Contains(password), "no password in output");
             dynamic manager = Manager(scope.ServiceProvider);
@@ -129,7 +132,7 @@ switch (args[0])
             Check(roles.SequenceEqual(new[] { "administrador" }), "only explicitly selected role assigned");
             foreach (var role in new[] { "operador", "validador", "administrador" })
                 Check(await scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>().RoleExistsAsync(role), "minimum role exists");
-            Check(await command.RunAsync(new[] {"--username", "NoRole", "--display-name", "No role"}, new StringReader(password + "\n"), output) != 0, "explicit role required");
+            Check(await command.RunAsync(new[] { "--username", "NoRole", "--display-name", "No role" }, new StringReader(password + "\n"), output) != 0, "explicit role required");
             Check(await manager.FindByNameAsync("NoRole") == null, "invalid command creates no user");
         }
         break;
@@ -139,7 +142,8 @@ switch (args[0])
         using (var provider = Provider())
         using (var scope = provider.CreateScope())
         {
-            var secret = args[0] switch {
+            var secret = args[0] switch
+            {
                 "password-short" => "Aa1!abcdefghij", // exactly 14, satisfies the old composition rules
                 "password-phrase" => "una frase larga",
                 _ => "  árbol azul en otoño  "
@@ -167,6 +171,8 @@ switch (args[0])
     case "runtime-boundary":
         await RuntimeBoundaryScenarios.RunAsync(dbPath);
         break;
+    case "identity-policy":
+    case "cancel-read":
     case "credential-cost":
     case "password-maximum":
     case "concurrent-lockout":
@@ -179,7 +185,8 @@ switch (args[0])
         var factoryType = Required("IdentityBootstrapConnectionFactory");
         var createMethod = factoryType.GetMethod("CreateFromEnvironment", BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance)!;
         var environmentType = typeof(IHostEnvironment);
-        var local = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
+        var local = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
             ["ConnectionStrings:Postgres"] = "Host=localhost;Database=unused_runtime;Username=runtime_user;Password=secret;SslMode=VerifyFull"
         }).Build();
         var environment = new HostBuilder().Build().Services.GetRequiredService<IHostEnvironment>();

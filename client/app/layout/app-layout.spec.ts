@@ -37,7 +37,11 @@ async function installLayoutStyles() {
   ]);
 
   // Angular scopes :host to the component host; mirror that selector in this DOM/CSS test.
-  for (const cssText of [componentStyles.css.replaceAll(':host', 'app-layout'), responsiveStyles.css.replaceAll(':host', 'app-layout'), globalStyles.css]) {
+  for (const cssText of [
+    componentStyles.css.replaceAll(':host', 'app-layout'),
+    responsiveStyles.css.replaceAll(':host', 'app-layout'),
+    globalStyles.css,
+  ]) {
     const style = document.createElement('style');
     style.textContent = cssText;
     document.head.append(style);
@@ -134,7 +138,10 @@ describe('AppLayout', () => {
           { path: 'administracion/usuarios', component: HistoryStub },
         ]),
         { provide: AuthService, useValue: { user: authenticatedUser.asReadonly(), logout } },
-        { provide: NotesService, useValue: { list: () => of([]) } },
+        {
+          provide: NotesService,
+          useValue: { latest: () => of(null) } satisfies Pick<NotesService, 'latest'>,
+        },
         {
           provide: CatalogsService,
           useValue: {
@@ -188,7 +195,9 @@ describe('AppLayout', () => {
     fixture.detectChanges();
     expect(english.getAttribute('aria-pressed')).toBe('true');
     expect(element<HTMLElement>('header h1').textContent).toContain('Incidents');
-    expect(element<HTMLElement>('.session-error').textContent).toContain('Could not confirm sign-out');
+    expect(element<HTMLElement>('.session-error').textContent).toContain(
+      'Could not confirm sign-out',
+    );
     expect(element<HTMLElement>('test-incidents')).toBe(activePage);
     expect(router.url).toBe('/incidencias');
     expect(document.title).toBe('Incidents · 4 phases');
@@ -625,30 +634,44 @@ describe('AppLayout', () => {
     element<HTMLButtonElement>('.sidebar-logout').click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(element<HTMLElement>('.sidebar .session-error').textContent).toContain('No se pudo confirmar');
+    expect(element<HTMLElement>('.sidebar .session-error').textContent).toContain(
+      'No se pudo confirmar',
+    );
     expect(element<HTMLButtonElement>('.sidebar .session-error button').disabled).toBe(false);
   });
 
   it('keeps the account menu visible at responsive breakpoints', async () => {
     await installLayoutStyles();
     await createLayout(400);
-    const hidden = layoutStyleRules().filter(rule => rule.selectorText.includes('.session-user') && rule.style.display === 'none');
+    const hidden = layoutStyleRules().filter(
+      (rule) => rule.selectorText.includes('.session-user') && rule.style.display === 'none',
+    );
     expect(hidden).toHaveLength(0);
   });
 
   it('shows the users administration link only to authorized accounts', async () => {
     await createLayout();
-    expect(fixture.nativeElement.querySelector('.sidebar a[href="/administracion/usuarios"]')).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('.sidebar a[href="/administracion/usuarios"]'),
+    ).toBeNull();
     fixture.destroy();
     TestBed.resetTestingModule();
     await createLayout(false, IncidentsStub, true);
-    expect(fixture.nativeElement.querySelector('.sidebar a[href="/administracion/usuarios"]')).toBeTruthy();
-    expect(fixture.nativeElement.querySelector('.sidebar a[href="/administracion/usuarios/nuevo"]')).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('.sidebar a[href="/administracion/usuarios"]'),
+    ).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('.sidebar a[href="/administracion/usuarios/nuevo"]'),
+    ).toBeTruthy();
     fixture.destroy();
     TestBed.resetTestingModule();
     await createLayout(false, IncidentsStub, true, 'operador');
-    expect(fixture.nativeElement.querySelector('.sidebar a[href="/administracion/usuarios"]')).toBeNull();
-    expect(fixture.nativeElement.querySelector('.sidebar a[href="/administracion/usuarios/nuevo"]')).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('.sidebar a[href="/administracion/usuarios"]'),
+    ).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('.sidebar a[href="/administracion/usuarios/nuevo"]'),
+    ).toBeNull();
   });
 
   it('labels the administration page correctly', async () => {
@@ -657,5 +680,4 @@ describe('AppLayout', () => {
     fixture.detectChanges();
     expect(element<HTMLElement>('header h1').textContent).toContain('Administración de usuarios');
   });
-
 });

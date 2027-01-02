@@ -46,7 +46,11 @@ describe('authInterceptor', () => {
     const own = firstValueFrom(client.get('/api/notes'));
     http.expectOne('/api/notes').flush(null, { status: 403, statusText: 'Forbidden' });
     await expect(own).rejects.toBeTruthy();
-    expect(auth.handleApiFailure).toHaveBeenCalledWith('forbidden', '/api/notes', expect.anything());
+    expect(auth.handleApiFailure).toHaveBeenCalledWith(
+      'forbidden',
+      '/api/notes',
+      expect.anything(),
+    );
   });
 
   it('distinguishes authentication, authorization, throttling and network errors', () => {

@@ -1,7 +1,15 @@
 import { I18nService, Message } from '../../core/i18n/i18n.service';
 import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, ElementRef, HostListener, inject, signal, ViewChild } from '@angular/core';
+import {
+  Component,
+  computed,
+  ElementRef,
+  HostListener,
+  inject,
+  signal,
+  ViewChild,
+} from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -22,8 +30,11 @@ import {
 })
 export class AdminUsersPage {
   readonly i18n = inject(I18nService);
-  get dictionary() { return this.i18n.dictionary(); }
-  readonly createMode = inject(ActivatedRoute, { optional: true })?.snapshot.data['mode'] === 'create';
+  get dictionary() {
+    return this.i18n.dictionary();
+  }
+  readonly createMode =
+    inject(ActivatedRoute, { optional: true })?.snapshot.data['mode'] === 'create';
   readonly loading = signal(false);
   readonly submitting = signal(false);
   readonly roles = signal<AdminRoleOption[]>([]);
@@ -43,12 +54,18 @@ export class AdminUsersPage {
   @ViewChild('resetDialog') private resetDialog?: ElementRef<HTMLDialogElement>;
   @ViewChild('passwordDialog') private passwordDialog?: ElementRef<HTMLDialogElement>;
   @ViewChild('confirmDialog') private confirmDialog?: ElementRef<HTMLDialogElement>;
-  readonly pendingChange = signal<{ user: AdminUserSummary; role?: string; status?: AdminUserStatus } | null>(null);
+  readonly pendingChange = signal<{
+    user: AdminUserSummary;
+    role?: string;
+    status?: AdminUserStatus;
+  } | null>(null);
   private changeTrigger?: HTMLElement;
   private creationGeneration = 0;
   private dialogTrigger?: HTMLElement;
   readonly canManageUsers = computed(
-    () => this.auth.user()?.role === 'administrador' && (this.auth.user()?.permissions ?? []).includes('users:provision'),
+    () =>
+      this.auth.user()?.role === 'administrador' &&
+      (this.auth.user()?.permissions ?? []).includes('users:provision'),
   );
 
   readonly filters = new FormGroup({
@@ -118,15 +135,20 @@ export class AdminUsersPage {
       validador: this.dictionary.account.roleValidator,
       administrador: this.dictionary.account.roleAdministrator,
     };
-    return labels[code] ?? this.roles().find(role => role.code === code)?.label ?? original;
+    return labels[code] ?? this.roles().find((role) => role.code === code)?.label ?? original;
   }
 
   hasRole(code: string): boolean {
-    return this.roles().some(role => role.code === code);
+    return this.roles().some((role) => role.code === code);
   }
 
   canLeave(): boolean {
-    if (this.submitting() || this.pendingCreation() || this.pendingReset() || this.temporaryPassword()) {
+    if (
+      this.submitting() ||
+      this.pendingCreation() ||
+      this.pendingReset() ||
+      this.temporaryPassword()
+    ) {
       this.error.set({ key: 'account.pendingBeforeExit' });
       return false;
     }
@@ -135,7 +157,12 @@ export class AdminUsersPage {
 
   @HostListener('window:beforeunload', ['$event'])
   protectPendingCreation(event: BeforeUnloadEvent): void {
-    if (this.submitting() || this.pendingCreation() || this.pendingReset() || this.temporaryPassword()) {
+    if (
+      this.submitting() ||
+      this.pendingCreation() ||
+      this.pendingReset() ||
+      this.temporaryPassword()
+    ) {
       event.preventDefault();
       event.returnValue = '';
     }
@@ -162,7 +189,8 @@ export class AdminUsersPage {
       return;
     }
     const generation = this.creationGeneration;
-    this.dialogTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    this.dialogTrigger =
+      document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     const isCurrent = () => generation === this.creationGeneration;
     await this.performMutation(async () => {
       // No request is uncertain until reauthentication has succeeded and the
@@ -186,15 +214,29 @@ export class AdminUsersPage {
           else dialog.setAttribute('open', '');
         }
       } catch (error) {
-        const code = error instanceof HttpErrorResponse && typeof error.error?.code === 'string' ? error.error.code : '';
-        if (isCurrent() && error instanceof HttpErrorResponse && error.status === 409 &&
-            ['username_conflict', 'idempotency_key_reused', 'idempotency_result_expired'].includes(code)) {
+        const code =
+          error instanceof HttpErrorResponse && typeof error.error?.code === 'string'
+            ? error.error.code
+            : '';
+        if (
+          isCurrent() &&
+          error instanceof HttpErrorResponse &&
+          error.status === 409 &&
+          ['username_conflict', 'idempotency_key_reused', 'idempotency_result_expired'].includes(
+            code,
+          )
+        ) {
           this.pendingCreation.set(null);
         }
         // A rejection of the first request precedes persistence. A later rejection
         // cannot establish whether an earlier, uncertain attempt committed.
-        if (isCurrent() && !existing && error instanceof HttpErrorResponse &&
-            error.status === 400 && code === 'validation_failed') {
+        if (
+          isCurrent() &&
+          !existing &&
+          error instanceof HttpErrorResponse &&
+          error.status === 400 &&
+          code === 'validation_failed'
+        ) {
           this.pendingCreation.set(null);
         }
         throw error;
@@ -203,14 +245,20 @@ export class AdminUsersPage {
   }
 
   canReset(user: AdminUserSummary): boolean {
-    return this.canManageUsers() && !!this.auth.user()?.id && user.isActive && user.id !== this.auth.user()?.id
-      && (!this.pendingReset() || this.pendingReset()!.user.id === user.id);
+    return (
+      this.canManageUsers() &&
+      !!this.auth.user()?.id &&
+      user.isActive &&
+      user.id !== this.auth.user()?.id &&
+      (!this.pendingReset() || this.pendingReset()!.user.id === user.id)
+    );
   }
 
   requestReset(user: AdminUserSummary): void {
     if (!this.canReset(user) || this.submitting() || this.temporaryPassword()) return;
     if (this.pendingReset() && this.pendingReset()!.user.id !== user.id) return;
-    this.changeTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    this.changeTrigger =
+      document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     this.resetConfirmation.set(user);
     const dialog = this.resetDialog?.nativeElement;
     if (dialog && !dialog.open) {
@@ -241,18 +289,28 @@ export class AdminUsersPage {
     const reset = existing ?? { user: selected, key: crypto.randomUUID() };
     this.resetConfirmation.set(null);
     this.closeResetDialog();
-    this.dialogTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    this.dialogTrigger =
+      document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     await this.performMutation(async () => {
       this.pendingReset.set(reset);
       try {
-        const response = await firstValueFrom(this.admin.resetPassword(reset.user.id, reset.user.managementVersion, reset.key));
-        if (!response || typeof response.temporaryPassword !== 'string' || !response.temporaryPassword) {
+        const response = await firstValueFrom(
+          this.admin.resetPassword(reset.user.id, reset.user.managementVersion, reset.key),
+        );
+        if (
+          !response ||
+          typeof response.temporaryPassword !== 'string' ||
+          !response.temporaryPassword
+        ) {
           this.error.set({ key: 'account.resetMissingPassword' });
           return;
         }
         this.pendingReset.set(null);
         this.temporaryPassword.set(response.temporaryPassword);
-        this.success.set({ key: 'account.temporaryPasswordGenerated', params: { name: reset.user.username } });
+        this.success.set({
+          key: 'account.temporaryPasswordGenerated',
+          params: { name: reset.user.username },
+        });
         const dialog = this.passwordDialog?.nativeElement;
         if (dialog && !dialog.open) {
           if (typeof dialog.showModal === 'function') dialog.showModal();
@@ -260,7 +318,15 @@ export class AdminUsersPage {
         }
       } catch (error) {
         const code = error instanceof HttpErrorResponse ? error.error?.code : '';
-        if (['reset_result_unavailable', 'stale_management_version', 'idempotency_key_reused', 'user_inactive', 'user_not_found'].includes(code)) {
+        if (
+          [
+            'reset_result_unavailable',
+            'stale_management_version',
+            'idempotency_key_reused',
+            'user_inactive',
+            'user_not_found',
+          ].includes(code)
+        ) {
           this.pendingReset.set(null);
         }
         throw error;
@@ -282,12 +348,23 @@ export class AdminUsersPage {
   }
 
   async changeStatus(user: AdminUserSummary, status: AdminUserStatus): Promise<void> {
-    if (!['active', 'inactive'].includes(status) || (status === 'active') === user.isActive || this.submitting() || !this.canManageUsers()) return;
+    if (
+      !['active', 'inactive'].includes(status) ||
+      (status === 'active') === user.isActive ||
+      this.submitting() ||
+      !this.canManageUsers()
+    )
+      return;
     this.openChangeConfirmation({ user, status });
   }
 
-  private openChangeConfirmation(change: { user: AdminUserSummary; role?: string; status?: AdminUserStatus }): void {
-    this.changeTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+  private openChangeConfirmation(change: {
+    user: AdminUserSummary;
+    role?: string;
+    status?: AdminUserStatus;
+  }): void {
+    this.changeTrigger =
+      document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     this.pendingChange.set(change);
     const dialog = this.confirmDialog?.nativeElement;
     if (dialog && !dialog.open) {
@@ -310,12 +387,20 @@ export class AdminUsersPage {
     const { user, role, status } = change;
     await this.performMutation(async () => {
       if (role) {
-        await firstValueFrom(this.admin.changeRole(user.id, { role, expectedManagementVersion: user.managementVersion }));
+        await firstValueFrom(
+          this.admin.changeRole(user.id, {
+            role,
+            expectedManagementVersion: user.managementVersion,
+          }),
+        );
         this.success.set({ key: 'account.roleUpdated', params: { name: user.username } });
       } else if (status) {
-        await firstValueFrom(this.admin.changeStatus(user.id, {
-          isActive: status === 'active', expectedManagementVersion: user.managementVersion,
-        }));
+        await firstValueFrom(
+          this.admin.changeStatus(user.id, {
+            isActive: status === 'active',
+            expectedManagementVersion: user.managementVersion,
+          }),
+        );
         this.success.set({ key: 'account.statusUpdated', params: { name: user.username } });
       }
     });
@@ -343,7 +428,10 @@ export class AdminUsersPage {
     void this.changeStatus(user, status);
   }
 
-  private async performMutation(operation: () => Promise<void>, isCurrent: () => boolean = () => true): Promise<void> {
+  private async performMutation(
+    operation: () => Promise<void>,
+    isCurrent: () => boolean = () => true,
+  ): Promise<void> {
     if (!this.canManageUsers() || this.submitting()) return;
     const password = this.adminPassword.value;
     this.adminPassword.reset('');
@@ -363,7 +451,8 @@ export class AdminUsersPage {
     } catch (error) {
       if (!isCurrent()) return;
       const message = this.describeError(error);
-      if (!this.createMode && error instanceof HttpErrorResponse && error.status === 409) await this.loadUsers();
+      if (!this.createMode && error instanceof HttpErrorResponse && error.status === 409)
+        await this.loadUsers();
       this.error.set(message);
     } finally {
       this.submitting.set(false);
@@ -402,7 +491,7 @@ export class AdminUsersPage {
   }
 
   nextPage(): void {
-    if ((this.page() * this.pageSize()) >= this.total()) return;
+    if (this.page() * this.pageSize() >= this.total()) return;
     this.page.update((value) => value + 1);
     void this.loadUsers();
   }
@@ -416,9 +505,11 @@ export class AdminUsersPage {
   private describeError(error: unknown): Message {
     if (error instanceof HttpErrorResponse) {
       const body = error.error && typeof error.error === 'object' ? error.error : {};
-      const code = typeof (body as { code?: string }).code === 'string' ? (body as { code: string }).code : '';
+      const code =
+        typeof (body as { code?: string }).code === 'string' ? (body as { code: string }).code : '';
       if (code === 'reauthentication_failed') return { key: 'account.reauthenticationFailed' };
-      if (code === 'admin_reauthentication_required') return { key: 'account.reauthenticationRequired' };
+      if (code === 'admin_reauthentication_required')
+        return { key: 'account.reauthenticationRequired' };
       if (code === 'username_conflict') return { key: 'account.usernameConflict' };
       if (code === 'stale_management_version') return { key: 'account.staleManagementVersion' };
       if (code === 'self_management_forbidden') return { key: 'account.selfManagementForbidden' };
@@ -437,10 +528,13 @@ export class AdminUsersPage {
         if (fields && typeof fields === 'object' && !Array.isArray(fields)) {
           const errors = fields as Record<string, unknown>;
           const messages: Message[] = [];
-          if (Object.hasOwn(errors, 'username')) messages.push({ key: 'account.usernameValidation' });
-          if (Object.hasOwn(errors, 'displayName')) messages.push({ key: 'account.displayNameValidation' });
+          if (Object.hasOwn(errors, 'username'))
+            messages.push({ key: 'account.usernameValidation' });
+          if (Object.hasOwn(errors, 'displayName'))
+            messages.push({ key: 'account.displayNameValidation' });
           if (Object.hasOwn(errors, 'role')) messages.push({ key: 'account.roleValidation' });
-          if (Object.hasOwn(errors, 'idempotencyKey')) messages.push({ key: 'account.idempotencyValidation' });
+          if (Object.hasOwn(errors, 'idempotencyKey'))
+            messages.push({ key: 'account.idempotencyValidation' });
           if (messages.length) return messages;
         }
         return { key: 'account.adminValidation' };

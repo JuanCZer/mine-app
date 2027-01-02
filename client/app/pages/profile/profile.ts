@@ -11,7 +11,9 @@ import { ChangePasswordPage } from '../change-password/change-password';
 })
 export class ProfilePage {
   readonly i18n = inject(I18nService);
-  get dictionary() { return this.i18n.dictionary(); }
+  get dictionary() {
+    return this.i18n.dictionary();
+  }
   private readonly auth = inject(AuthService);
 
   readonly user = this.auth.user;
@@ -22,7 +24,7 @@ export class ProfilePage {
       validador: this.dictionary.account.roleValidator,
       administrador: this.dictionary.account.roleAdministrator,
     };
-    return role ? labels[role] ?? role : this.dictionary.account.roleUnavailable;
+    return role ? (labels[role] ?? role) : this.dictionary.account.roleUnavailable;
   });
   readonly createdAtLabel = computed(() => {
     const value = this.user()?.createdAt;

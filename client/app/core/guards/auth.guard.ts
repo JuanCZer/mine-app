@@ -3,14 +3,16 @@ import { CanActivateFn, Router } from '@angular/router';
 import { AuthService } from '../services/auth.service';
 
 export function safeReturnUrl(value: string | null | undefined): string | null {
-  if (!value || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return null;
+  if (!value || !value.startsWith('/') || value.startsWith('//') || value.includes('\\'))
+    return null;
   let decoded: string;
   try {
     decoded = decodeURIComponent(value);
   } catch {
     return null;
   }
-  if (decoded.startsWith('//') || decoded.includes('\\') || /[\u0000-\u001f]/.test(decoded)) return null;
+  if (decoded.startsWith('//') || decoded.includes('\\') || /[\u0000-\u001f]/.test(decoded))
+    return null;
   const path = decoded.split(/[?#]/, 1)[0].replace(/\/+$/, '') || '/';
   return path === '/login' ? null : value;
 }
@@ -59,7 +61,5 @@ export const passwordChangeGuard: CanActivateFn = async (_route, state) => {
 export const guestGuard: CanActivateFn = async () => {
   const auth = inject(AuthService);
   const router = inject(Router);
-  return (await auth.ensureSession())
-    ? router.createUrlTree(['/incidencias'])
-    : true;
+  return (await auth.ensureSession()) ? router.createUrlTree(['/incidencias']) : true;
 };

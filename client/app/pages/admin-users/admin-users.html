@@ -1,11 +1,20 @@
-<main class="admin-users-page">
+<div class="admin-users-page">
   <section class="panel">
     <div class="panel-header">
       <div>
         <span class="eyebrow">{{ dictionary.account.administration }}</span>
         <h1>{{ createMode ? dictionary.account.createUser : dictionary.account.users }}</h1>
       </div>
-      @if (!createMode) { <div class="total">{{ i18n.format(total() === 1 ? dictionary.account.singleRecord : dictionary.account.recordCount, { count: i18n.number(total()) }) }}</div> }
+      @if (!createMode) {
+        <div class="total">
+          {{
+            i18n.format(
+              total() === 1 ? dictionary.account.singleRecord : dictionary.account.recordCount,
+              { count: i18n.number(total()) }
+            )
+          }}
+        </div>
+      }
     </div>
 
     @if (!canManageUsers()) {
@@ -14,36 +23,41 @@
       </div>
     } @else {
       @if (rolesError()) {
-        <div class="state error" role="alert" data-role-error>{{ rolesError() }} <button type="button" (click)="loadRoles()">{{ dictionary.account.retry }}</button></div>
+        <div class="state error" role="alert" data-role-error>
+          {{ rolesError() }}
+          <button type="button" (click)="loadRoles()">{{ dictionary.account.retry }}</button>
+        </div>
       }
       @if (!createMode) {
-      <div class="toolbar">
-        <form class="filters" [formGroup]="filters" (ngSubmit)="submitFilters()">
-          <label class="field">
-            <span>{{ dictionary.account.search }}</span>
-            <input formControlName="search" [placeholder]="dictionary.account.searchPlaceholder" />
-          </label>
-          <label class="field">
-            <span>{{ dictionary.account.role }}</span>
-            <select formControlName="role">
-              <option value="">{{ dictionary.account.all }}</option>
-              @for (role of roles(); track role.code) {
-                <option [value]="role.code">{{ roleLabel(role.code, role.label) }}</option>
-              }
-            </select>
-          </label>
-          <label class="field">
-            <span>{{ dictionary.account.status }}</span>
-            <select formControlName="status">
-              <option value="">{{ dictionary.account.all }}</option>
-              <option value="active">{{ dictionary.account.activePlural }}</option>
-              <option value="inactive">{{ dictionary.account.inactivePlural }}</option>
-            </select>
-          </label>
-          <button type="submit" class="primary">{{ dictionary.account.apply }}</button>
-        </form>
-      </div>
-
+        <div class="toolbar">
+          <form class="filters" [formGroup]="filters" (ngSubmit)="submitFilters()">
+            <label class="field">
+              <span>{{ dictionary.account.search }}</span>
+              <input
+                formControlName="search"
+                [placeholder]="dictionary.account.searchPlaceholder"
+              />
+            </label>
+            <label class="field">
+              <span>{{ dictionary.account.role }}</span>
+              <select formControlName="role">
+                <option value="">{{ dictionary.account.all }}</option>
+                @for (role of roles(); track role.code) {
+                  <option [value]="role.code">{{ roleLabel(role.code, role.label) }}</option>
+                }
+              </select>
+            </label>
+            <label class="field">
+              <span>{{ dictionary.account.status }}</span>
+              <select formControlName="status">
+                <option value="">{{ dictionary.account.all }}</option>
+                <option value="active">{{ dictionary.account.activePlural }}</option>
+                <option value="inactive">{{ dictionary.account.inactivePlural }}</option>
+              </select>
+            </label>
+            <button type="submit" class="primary">{{ dictionary.account.apply }}</button>
+          </form>
+        </div>
       }
       <div class="composer">
         <label class="field">
@@ -52,35 +66,44 @@
         </label>
         <p>{{ dictionary.account.adminPasswordHint }}</p>
         @if (createMode) {
-        <h2>{{ dictionary.account.userDetails }}</h2>
-        <form [formGroup]="createForm" (ngSubmit)="submitCreate()" class="create-form">
-          <fieldset [disabled]="!!pendingCreation() || submitting()">
-          <label class="field">
-            <span>{{ dictionary.account.username }}</span>
-            <input formControlName="username" [placeholder]="dictionary.account.usernamePlaceholder" />
-          </label>
-          <label class="field">
-            <span>{{ dictionary.account.displayName }}</span>
-            <input formControlName="displayName" [placeholder]="dictionary.account.fullName" />
-          </label>
-          <label class="field">
-            <span>{{ dictionary.account.role }}</span>
-            <select formControlName="role">
-              <option value="">{{ dictionary.account.selectRole }}</option>
-              @for (role of roles(); track role.code) {
-                <option [value]="role.code">{{ roleLabel(role.code, role.label) }}</option>
-              }
-            </select>
-          </label>
-          </fieldset>
-          <button class="primary" type="submit" [disabled]="submitting() || !!temporaryPassword() || !!rolesError()">
-            {{ submitting() ? dictionary.account.creating : dictionary.account.createUser }}
-          </button>
-        </form>
-        @if (pendingCreation() && !temporaryPassword()) {
-          <p>{{ dictionary.account.creationPending }}</p>
-          <button type="button" [disabled]="submitting()" (click)="cancelCreation()">{{ dictionary.account.cancelPending }}</button>
-        }
+          <h2>{{ dictionary.account.userDetails }}</h2>
+          <form [formGroup]="createForm" (ngSubmit)="submitCreate()" class="create-form">
+            <fieldset [disabled]="!!pendingCreation() || submitting()">
+              <label class="field">
+                <span>{{ dictionary.account.username }}</span>
+                <input
+                  formControlName="username"
+                  [placeholder]="dictionary.account.usernamePlaceholder"
+                />
+              </label>
+              <label class="field">
+                <span>{{ dictionary.account.displayName }}</span>
+                <input formControlName="displayName" [placeholder]="dictionary.account.fullName" />
+              </label>
+              <label class="field">
+                <span>{{ dictionary.account.role }}</span>
+                <select formControlName="role">
+                  <option value="">{{ dictionary.account.selectRole }}</option>
+                  @for (role of roles(); track role.code) {
+                    <option [value]="role.code">{{ roleLabel(role.code, role.label) }}</option>
+                  }
+                </select>
+              </label>
+            </fieldset>
+            <button
+              class="primary"
+              type="submit"
+              [disabled]="submitting() || !!temporaryPassword() || !!rolesError()"
+            >
+              {{ submitting() ? dictionary.account.creating : dictionary.account.createUser }}
+            </button>
+          </form>
+          @if (pendingCreation() && !temporaryPassword()) {
+            <p>{{ dictionary.account.creationPending }}</p>
+            <button type="button" [disabled]="submitting()" (click)="cancelCreation()">
+              {{ dictionary.account.cancelPending }}
+            </button>
+          }
         }
       </div>
 
@@ -92,44 +115,80 @@
         <div class="state success" role="status">{{ success() }}</div>
       }
 
-      <dialog #confirmDialog aria-labelledby="confirm-change-title" (cancel)="$event.preventDefault(); cancelChange()">
+      <dialog
+        #confirmDialog
+        aria-labelledby="confirm-change-title"
+        (cancel)="$event.preventDefault(); cancelChange()"
+      >
         @if (pendingChange(); as change) {
           <h2 id="confirm-change-title">{{ dictionary.account.confirmChange }}</h2>
           <p>
             @if (change.role) {
-              {{ i18n.format(dictionary.account.confirmRoleChange, { name: change.user.displayName, role: roleLabel(change.role) }) }}
+              {{
+                i18n.format(dictionary.account.confirmRoleChange, {
+                  name: change.user.displayName,
+                  role: roleLabel(change.role),
+                })
+              }}
             } @else {
-              {{ i18n.format(change.status === 'active' ? dictionary.account.confirmActivate : dictionary.account.confirmDeactivate, { name: change.user.displayName }) }}
+              {{
+                i18n.format(
+                  change.status === 'active'
+                    ? dictionary.account.confirmActivate
+                    : dictionary.account.confirmDeactivate,
+                  { name: change.user.displayName }
+                )
+              }}
             }
           </p>
           <div class="actions">
             <button type="button" (click)="cancelChange()">{{ dictionary.account.cancel }}</button>
-            <button type="button" class="primary" (click)="confirmChange()">{{ dictionary.account.confirmChange }}</button>
+            <button type="button" class="primary" (click)="confirmChange()">
+              {{ dictionary.account.confirmChange }}
+            </button>
           </div>
         }
       </dialog>
 
-      <dialog #resetDialog aria-labelledby="confirm-reset-title" (cancel)="$event.preventDefault(); cancelResetConfirmation()">
+      <dialog
+        #resetDialog
+        aria-labelledby="confirm-reset-title"
+        (cancel)="$event.preventDefault(); cancelResetConfirmation()"
+      >
         @if (resetConfirmation(); as user) {
           <h2 id="confirm-reset-title">{{ dictionary.account.resetPassword }}</h2>
           <p>{{ i18n.format(dictionary.account.resetWarning, { name: user.displayName }) }}</p>
           <p>{{ dictionary.account.resetConfirmHint }}</p>
           <div class="actions">
-            <button type="button" (click)="cancelResetConfirmation()">{{ dictionary.account.cancel }}</button>
-            <button type="button" class="primary" (click)="confirmReset()">{{ dictionary.account.confirmReset }}</button>
+            <button type="button" (click)="cancelResetConfirmation()">
+              {{ dictionary.account.cancel }}
+            </button>
+            <button type="button" class="primary" (click)="confirmReset()">
+              {{ dictionary.account.confirmReset }}
+            </button>
           </div>
         }
       </dialog>
 
-      <dialog #passwordDialog aria-labelledby="temporary-password-title" (cancel)="$event.preventDefault()">
+      <dialog
+        #passwordDialog
+        aria-labelledby="temporary-password-title"
+        (cancel)="$event.preventDefault()"
+      >
         @if (temporaryPassword()) {
           <h2 id="temporary-password-title">{{ dictionary.account.temporaryPassword }}</h2>
           <p>{{ dictionary.account.saveTemporaryPassword }}</p>
           <code>{{ temporaryPassword() }}</code>
-          @if (copyMessage()) { <p role="status">{{ copyMessage() }}</p> }
+          @if (copyMessage()) {
+            <p role="status">{{ copyMessage() }}</p>
+          }
           <div class="actions">
-            <button type="button" (click)="copyTemporaryPassword()">{{ dictionary.account.copyPassword }}</button>
-            <button type="button" (click)="closePasswordDialog()">{{ dictionary.account.passwordSaved }}</button>
+            <button type="button" (click)="copyTemporaryPassword()">
+              {{ dictionary.account.copyPassword }}
+            </button>
+            <button type="button" (click)="closePasswordDialog()">
+              {{ dictionary.account.passwordSaved }}
+            </button>
           </div>
         }
       </dialog>
@@ -137,71 +196,116 @@
       @if (pendingReset(); as pending) {
         <div class="state error" role="status">
           {{ i18n.format(dictionary.account.resetPending, { name: pending.user.username }) }}
-          <button type="button" [disabled]="submitting()" (click)="discardPendingReset()">{{ dictionary.account.startNewRequest }}</button>
+          <button type="button" [disabled]="submitting()" (click)="discardPendingReset()">
+            {{ dictionary.account.startNewRequest }}
+          </button>
         </div>
       }
 
       @if (!createMode) {
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>{{ dictionary.account.username }}</th>
-              <th>{{ dictionary.account.role }}</th>
-              <th>{{ dictionary.account.status }}</th>
-              <th>{{ dictionary.account.requiresChange }}</th>
-              <th>{{ dictionary.account.actions }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (user of users(); track user.id) {
+        <div class="table-wrap">
+          <table>
+            <thead>
               <tr>
-                <td>
-                  <strong>{{ user.displayName }}</strong>
-                  <small>{{ user.username }}</small>
-                </td>
-                <td>
-                  <select [disabled]="submitting() || !!rolesError() || !hasRole(user.role)" (change)="selectRole(user, $event)" [attr.aria-label]="i18n.format(dictionary.account.roleOf, { name: user.displayName })">
-                    @if (!hasRole(user.role)) { <option [value]="user.role" [selected]="true">{{ roleLabel(user.role) || dictionary.account.roleUnavailable }}</option> }
-                    @for (role of roles(); track role.code) {
-                      <option [value]="role.code" [selected]="role.code === user.role">{{ roleLabel(role.code, role.label) }}</option>
+                <th>{{ dictionary.account.username }}</th>
+                <th>{{ dictionary.account.role }}</th>
+                <th>{{ dictionary.account.status }}</th>
+                <th>{{ dictionary.account.requiresChange }}</th>
+                <th>{{ dictionary.account.actions }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (user of users(); track user.id) {
+                <tr>
+                  <td>
+                    <strong>{{ user.displayName }}</strong>
+                    <small>{{ user.username }}</small>
+                  </td>
+                  <td>
+                    <select
+                      [disabled]="submitting() || !!rolesError() || !hasRole(user.role)"
+                      (change)="selectRole(user, $event)"
+                      [attr.aria-label]="
+                        i18n.format(dictionary.account.roleOf, { name: user.displayName })
+                      "
+                    >
+                      @if (!hasRole(user.role)) {
+                        <option [value]="user.role" [selected]="true">
+                          {{ roleLabel(user.role) || dictionary.account.roleUnavailable }}
+                        </option>
+                      }
+                      @for (role of roles(); track role.code) {
+                        <option [value]="role.code" [selected]="role.code === user.role">
+                          {{ roleLabel(role.code, role.label) }}
+                        </option>
+                      }
+                    </select>
+                  </td>
+                  <td>
+                    <select
+                      [value]="user.isActive ? 'active' : 'inactive'"
+                      [disabled]="submitting()"
+                      (change)="selectStatus(user, $event)"
+                      [attr.aria-label]="
+                        i18n.format(dictionary.account.statusOf, { name: user.displayName })
+                      "
+                    >
+                      <option value="active">{{ dictionary.account.active }}</option>
+                      <option value="inactive">{{ dictionary.account.inactive }}</option>
+                    </select>
+                  </td>
+                  <td>
+                    {{ user.mustChangePassword ? dictionary.account.yes : dictionary.account.no }}
+                  </td>
+                  <td>
+                    @if (canReset(user)) {
+                      <button
+                        class="ghost"
+                        type="button"
+                        [disabled]="submitting() || !!temporaryPassword()"
+                        (click)="requestReset(user)"
+                      >
+                        {{
+                          pendingReset()?.user?.id === user.id
+                            ? dictionary.account.retryReset
+                            : dictionary.account.resetPassword
+                        }}
+                      </button>
                     }
-                  </select>
-                </td>
-                <td>
-                  <select [value]="user.isActive ? 'active' : 'inactive'" [disabled]="submitting()" (change)="selectStatus(user, $event)" [attr.aria-label]="i18n.format(dictionary.account.statusOf, { name: user.displayName })">
-                    <option value="active">{{ dictionary.account.active }}</option>
-                    <option value="inactive">{{ dictionary.account.inactive }}</option>
-                  </select>
-                </td>
-                <td>{{ user.mustChangePassword ? dictionary.account.yes : dictionary.account.no }}</td>
-                <td>
-                  @if (canReset(user)) {
-                    <button class="ghost" type="button" [disabled]="submitting() || !!temporaryPassword()" (click)="requestReset(user)">
-                      {{ pendingReset()?.user?.id === user.id ? dictionary.account.retryReset : dictionary.account.resetPassword }}
+                    <button
+                      class="ghost"
+                      type="button"
+                      [disabled]="submitting()"
+                      (click)="changeStatus(user, user.isActive ? 'inactive' : 'active')"
+                    >
+                      {{
+                        user.isActive ? dictionary.account.deactivate : dictionary.account.activate
+                      }}
                     </button>
-                  }
-                  <button class="ghost" type="button" [disabled]="submitting()" (click)="changeStatus(user, user.isActive ? 'inactive' : 'active')">
-                    {{ user.isActive ? dictionary.account.deactivate : dictionary.account.activate }}
-                  </button>
-                </td>
-              </tr>
-            }
-            @if (!users().length) {
-              <tr>
-                <td colspan="5" class="empty">{{ dictionary.account.noResults }}</td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
+                  </td>
+                </tr>
+              }
+              @if (!users().length) {
+                <tr>
+                  <td colspan="5" class="empty">{{ dictionary.account.noResults }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
 
-      <div class="pagination">
-        <button type="button" [disabled]="page() <= 1" (click)="previousPage()">{{ dictionary.account.previous }}</button>
-        <span>{{ i18n.format(dictionary.account.pageNumber, { page: i18n.number(page()) }) }}</span>
-        <button type="button" [disabled]="(page() * pageSize()) >= total()" (click)="nextPage()">{{ dictionary.account.next }}</button>
-      </div>
+        <div class="pagination">
+          <button type="button" [disabled]="page() <= 1" (click)="previousPage()">
+            {{ dictionary.account.previous }}
+          </button>
+          <span>{{
+            i18n.format(dictionary.account.pageNumber, { page: i18n.number(page()) })
+          }}</span>
+          <button type="button" [disabled]="page() * pageSize() >= total()" (click)="nextPage()">
+            {{ dictionary.account.next }}
+          </button>
+        </div>
       }
     }
   </section>
-</main>
+</div>

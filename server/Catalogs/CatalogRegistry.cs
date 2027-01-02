@@ -32,6 +32,7 @@ public static class CatalogRegistry
         });
 
     public static IReadOnlyCollection<string> Keys { get; } = Tables.Keys.ToArray();
+    internal static IEnumerable<string> TableNames => Tables.Values;
 
     public static bool IsStage(string? stage) => stage is not null && WorkflowStages.Contains(stage, StringComparer.Ordinal);
 

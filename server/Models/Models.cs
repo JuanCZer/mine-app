@@ -1,4 +1,5 @@
 namespace Notes.Api.Models;
+
 public sealed record PublicUser(string Id, string Username, string DisplayName, string Role, string[] Permissions, bool MustChangePassword, string? CreatedAt);
 public sealed record LoginRequest(string Username, string Password);
 public sealed record LoginResponse(PublicUser User);

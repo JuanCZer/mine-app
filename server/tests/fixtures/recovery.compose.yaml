@@ -1,0 +1,28 @@
+# Disposable rehearsal only. Never import deployment variables or mount host paths.
+services:
+  web:
+    image: ${REHEARSAL_IMAGE:?}
+    pull_policy: never
+    ports:
+      - "127.0.0.1::8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Testing
+      Logging__Console__FormatterName: json
+      Logging__Console__FormatterOptions__UseUtcTimestamp: 'true'
+      Logging__Console__FormatterOptions__TimestampFormat: 'yyyy-MM-ddTHH:mm:ss.fffZ'
+      Authentication__EnableTestHeaders: 'false'
+      HttpSecurity__EnableContentSecurityPolicyReportOnly: 'true'
+      HttpSecurity__ContentSecurityPolicyReportOnly: "default-src 'self'; report-to local-test"
+      ConnectionStrings__Postgres: ${REHEARSAL_RUNTIME:?}
+      ConnectionStrings__IdentityAdmin: ${REHEARSAL_ADMIN:?}
+      IdentitySecurity__RateLimitHmacKeys__0__KeyId: rate-limit-v1
+      IdentitySecurity__RateLimitHmacKeys__0__SecretBase64: ${REHEARSAL_KEY:?}
+    networks: [rehearsal]
+    volumes:
+      - keys:/var/lib/mine-app/keys
+networks:
+  rehearsal:
+    external: true
+    name: ${REHEARSAL_NETWORK:?}
+volumes:
+  keys:

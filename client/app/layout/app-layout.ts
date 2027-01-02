@@ -33,7 +33,9 @@ const MOBILE_SIDEBAR_QUERY = '(max-width: 767px)';
 })
 export class AppLayout {
   readonly i18n = inject(I18nService);
-  get dictionary() { return this.i18n.dictionary(); }
+  get dictionary() {
+    return this.i18n.dictionary();
+  }
   private readonly title = inject(Title);
   @ViewChild('userMenuRoot') private userMenuRoot?: ElementRef<HTMLElement>;
   @ViewChild('userMenuTrigger') private userMenuTrigger?: ElementRef<HTMLButtonElement>;
@@ -59,7 +61,9 @@ export class AppLayout {
   readonly currentUser = this.auth.user;
   readonly userMenuOpen = signal(false);
   readonly canManageUsers = computed(
-    () => this.currentUser()?.role === 'administrador' && (this.currentUser()?.permissions ?? []).includes('users:provision'),
+    () =>
+      this.currentUser()?.role === 'administrador' &&
+      (this.currentUser()?.permissions ?? []).includes('users:provision'),
   );
   readonly logoutPending = signal(false);
   readonly logoutError = this.i18n.message();
@@ -70,22 +74,23 @@ export class AppLayout {
       while (route.firstChild) route = route.firstChild;
       const titleKey = route.data['titleKey'];
       this.pageTitleKey.set(
-        typeof titleKey === 'string' ? titleKey :
-        url.startsWith('/mapa/incidencia/')
-          ? 'account.incidentDetailsTitle'
-          : url.startsWith('/mapa')
-          ? 'account.mapTitle'
-          : url.startsWith('/historial')
-            ? 'account.historyTitle'
-            : url.startsWith('/administracion/usuarios/nuevo')
-              ? 'account.createUser'
-            : url.startsWith('/administracion/usuarios')
-              ? 'account.usersTitle'
-              : url.startsWith('/cuenta/perfil')
-              ? 'account.profileTitle'
-              : url.startsWith('/cuenta/contrasena')
-                ? 'account.changePassword'
-                : 'account.incidentsTitle',
+        typeof titleKey === 'string'
+          ? titleKey
+          : url.startsWith('/mapa/incidencia/')
+            ? 'account.incidentDetailsTitle'
+            : url.startsWith('/mapa')
+              ? 'account.mapTitle'
+              : url.startsWith('/historial')
+                ? 'account.historyTitle'
+                : url.startsWith('/administracion/usuarios/nuevo')
+                  ? 'account.createUser'
+                  : url.startsWith('/administracion/usuarios')
+                    ? 'account.usersTitle'
+                    : url.startsWith('/cuenta/perfil')
+                      ? 'account.profileTitle'
+                      : url.startsWith('/cuenta/contrasena')
+                        ? 'account.changePassword'
+                        : 'account.incidentsTitle',
       );
     };
     update(this.router.url);
@@ -189,7 +194,8 @@ export class AppLayout {
 
   onUserMenuFocusOut(event: FocusEvent): void {
     const next = event.relatedTarget;
-    if (!(next instanceof Node) || !this.userMenuRoot?.nativeElement.contains(next)) this.closeUserMenu();
+    if (!(next instanceof Node) || !this.userMenuRoot?.nativeElement.contains(next))
+      this.closeUserMenu();
   }
 
   closeUserMenu(): void {
@@ -203,9 +209,7 @@ export class AppLayout {
     try {
       await this.auth.logout();
     } catch {
-      this.logoutError.set(
-        { key: 'account.logoutError' },
-      );
+      this.logoutError.set({ key: 'account.logoutError' });
     } finally {
       this.logoutPending.set(false);
     }

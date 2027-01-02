@@ -9,7 +9,9 @@ describe('CatalogsService', () => {
   let http: HttpTestingController;
 
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
     service = TestBed.inject(CatalogsService);
     http = TestBed.inject(HttpTestingController);
   });
@@ -41,33 +43,41 @@ describe('CatalogsService', () => {
 
   it('reload invalida la caché y permite reintentar después de un error', async () => {
     const failed = firstValueFrom(service.load(['seasons']));
-    http.expectOne((request) => request.params.get('keys') === 'seasons').flush('error', {
-      status: 503,
-      statusText: 'Unavailable',
-    });
+    http
+      .expectOne((request) => request.params.get('keys') === 'seasons')
+      .flush('error', {
+        status: 503,
+        statusText: 'Unavailable',
+      });
     await expect(failed).rejects.toBeTruthy();
 
     const retried = firstValueFrom(service.reload(['seasons']));
-    http.expectOne((request) => request.params.get('keys') === 'seasons').flush({
-      version: 2,
-      catalogs: { seasons: [] },
-    });
+    http
+      .expectOne((request) => request.params.get('keys') === 'seasons')
+      .flush({
+        version: 2,
+        catalogs: { seasons: [] },
+      });
     expect((await retried).version).toBe(2);
   });
 
   it('reload invalida también una respuesta exitosa almacenada', async () => {
     const first = firstValueFrom(service.load(['soils']));
-    http.expectOne((request) => request.params.get('keys') === 'soils').flush({
-      version: 1,
-      catalogs: { soils: [] },
-    });
+    http
+      .expectOne((request) => request.params.get('keys') === 'soils')
+      .flush({
+        version: 1,
+        catalogs: { soils: [] },
+      });
     await first;
 
     const refreshed = firstValueFrom(service.reload(['soils']));
-    http.expectOne((request) => request.params.get('keys') === 'soils').flush({
-      version: 2,
-      catalogs: { soils: [] },
-    });
+    http
+      .expectOne((request) => request.params.get('keys') === 'soils')
+      .flush({
+        version: 2,
+        catalogs: { soils: [] },
+      });
     expect((await refreshed).version).toBe(2);
   });
 

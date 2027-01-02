@@ -7,12 +7,12 @@ public sealed class AuthenticationService(
     ILookupNormalizer normalizer,
     IPasswordHasher<ApplicationUser> hasher)
 {
-    public async Task<AuthenticationAttempt> AuthenticateAttemptAsync(string? username, string? password)
+    public async Task<AuthenticationAttempt> AuthenticateAttemptAsync(string? username, string? password, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(username) || !PasswordInputPolicy.HasAllowedLength(password))
             return AuthenticationAttempt.Rejected(AuthenticationRejection.InvalidCredentials);
         var suppliedPassword = password!;
-        var user = await users.FindByNameAsync(normalizer.NormalizeName(username.Trim()));
+        var user = await users.FindByNameAsync(normalizer.NormalizeName(username.Trim()), cancellationToken);
         if (user is null || user.PasswordHash is null)
         {
             // Derive and discard an ephemeral hash of attacker-supplied input. This

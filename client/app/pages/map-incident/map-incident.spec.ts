@@ -9,26 +9,24 @@ describe('MapIncidentPage', () => {
   beforeEach(() => localStorage.removeItem('mine.ui.language'));
   afterEach(() => localStorage.removeItem('mine.ui.language'));
   it('requests the shared incident by id and renders its data without editing controls', async () => {
-    const detail = vi
-      .fn()
-      .mockReturnValue(
-        of({
-          id: 'abc',
-          title: 'Registro compartido',
-          content: 'Descripción',
-          state: 'Sector',
-          altitude: 19,
-          longitude: -99,
-          createdAt: '2026-10-01T00:00:00Z',
-          updatedAt: '2026-10-01T00:00:00Z',
-          workflow: {
-            status: 'open',
-            currentStage: 'indications',
-            phases: [{ stage: 'indications', validatedAt: null, data: { soil: 'arena' } }],
-            history: [],
-          },
-        }),
-      );
+    const detail = vi.fn().mockReturnValue(
+      of({
+        id: 'abc',
+        title: 'Registro compartido',
+        content: 'Descripción',
+        state: 'Sector',
+        altitude: 19,
+        longitude: -99,
+        createdAt: '2026-10-01T00:00:00Z',
+        updatedAt: '2026-10-01T00:00:00Z',
+        workflow: {
+          status: 'open',
+          currentStage: 'indications',
+          phases: [{ stage: 'indications', validatedAt: null, data: { soil: 'arena' } }],
+          history: [],
+        },
+      }),
+    );
     await TestBed.configureTestingModule({
       imports: [MapIncidentPage],
       providers: [

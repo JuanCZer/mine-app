@@ -15,7 +15,9 @@ import { AuthService } from '../../core/services/auth.service';
 })
 export class LoginPage {
   readonly i18n = inject(I18nService);
-  get dictionary() { return this.i18n.dictionary(); }
+  get dictionary() {
+    return this.i18n.dictionary();
+  }
   private readonly title = inject(Title);
   readonly loading = signal(false);
   readonly error = this.i18n.message();

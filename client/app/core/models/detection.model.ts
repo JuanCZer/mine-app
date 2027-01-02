@@ -132,37 +132,3 @@ export function stageLabel(
 ): string {
   return detectionLayers(dictionary).find((layer) => layer.id === stage)!.title;
 }
-
-export function transitionIssues(
-  item: DetectionCase,
-  dictionary: WorkflowDictionary = esWorkflow,
-): string[] {
-  if (item.status !== 'open') return [dictionary.issues.alreadyClosed];
-  const review = item.reviews[item.stage];
-  const evidence = item.evidence.filter((entry) => entry.stage === item.stage);
-  const issues: string[] = [];
-  if (!review.reviewer.trim()) issues.push(dictionary.issues.reviewer);
-  if (!review.notes.trim()) issues.push(dictionary.issues.reviewNotes);
-  if (!evidence.length) issues.push(dictionary.issues.phaseEvidence);
-  if (item.stage === 'indications') {
-    if (!review.baseline.trim()) issues.push(dictionary.issues.baseline);
-    if (!review.comparison.trim()) issues.push(dictionary.issues.comparison);
-  }
-  if (item.stage === 'reconnaissance') {
-    if (!['confirmed', 'false-positive'].includes(review.finding))
-      issues.push(dictionary.issues.finding);
-    const sensors = new Set(
-      evidence
-        .filter((entry) => ['RGB', 'IR', 'GPR', 'Magnetometría'].includes(entry.sensor))
-        .map((entry) => entry.sensor),
-    );
-    if (sensors.size < 2) issues.push(dictionary.issues.reconnaissanceSensors);
-  }
-  if (item.stage === 'surveillance' && review.environment !== 'reviewed')
-    issues.push(dictionary.issues.environmentReview);
-  if (item.stage === 'mitigation') {
-    if (!review.report.trim()) issues.push(dictionary.issues.closureReport);
-    if (!review.techint.trim()) issues.push(dictionary.issues.techintReference);
-  }
-  return issues;
-}

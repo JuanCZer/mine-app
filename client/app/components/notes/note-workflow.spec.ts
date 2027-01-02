@@ -4,7 +4,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { DetectionStage, DETECTION_LAYERS } from '../../core/models/detection.model';
 import { Note } from '../../core/models/note.model';
-import { emptyNoteWorkflow } from '../../core/models/note-workflow.model';
+import boundaries from './phase-boundaries.spec.json';
+import { emptyNoteWorkflow, notePhaseIssueDetails } from '../../core/models/note-workflow.model';
 import { NotePhaseEditor } from './note-phase-editor';
 import { NoteWorkflowPanel } from './note-workflow';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -166,7 +167,7 @@ describe('Navegación libre de fases', () => {
       'The assessment is pending or inconclusive.',
     );
     expect(editor('surveillance').issues()).toContain(
-      'Record the start and end of the surveillance period.',
+      'Check the site time zone and the start and end of the surveillance period.',
     );
     expect(editor('mitigation').form.controls.artifactType.value).toBe('Mi artefacto');
     await select('indications');
@@ -201,6 +202,141 @@ describe('Navegación libre de fases', () => {
     expect(panel.message()).toContain('Draft saved.');
     expect(editor('indications').form.controls.baseline.value).toBe('Referencia conservada');
     http.expectNone((request) => request.url.startsWith('/api/notes'));
+  });
+
+  it('indica cómo resolver la hora local sin cambiar un instante histórico', async () => {
+    const controls = editor('indications').form.controls;
+    const message = () => fixture.nativeElement.querySelector('.site-time-warning')?.textContent;
+    controls.observedAt.setValue('2026-03-08T02:30');
+    await render();
+    expect(message()).toContain('zona');
+    controls.eventTimeZone.setValue('America/New_York');
+    await render();
+    expect(message()).toContain('horario');
+    TestBed.inject(I18nService).setLanguage('en');
+    await render();
+    expect(message()).toContain('clock');
+    controls.observedAt.setValue('2026-03-08T08:30Z');
+    await render();
+    expect(message()).toBeUndefined();
+    expect(fixture.nativeElement.querySelector('.saved-instant').textContent).toContain(
+      '2026-03-08T08:30Z',
+    );
+    expect(editor('indications').draft().indications.observedAt).toBe('2026-03-08T08:30Z');
+    await select('surveillance');
+    const other = editor('surveillance').form.controls;
+    other.observationStartedAt.setValue('2026-09-20T17:00Z');
+    other.observationEndedAt.setValue('2026-09-20T11:45');
+    await render();
+    expect(message()).toContain('zone');
+    other.eventTimeZone.setValue('America/Monterrey');
+    await render();
+    expect(message()).toBeUndefined();
+  });
+
+  for (const stage of Object.keys(boundaries) as DetectionStage[]) {
+    it('comparte límites de campos y requisitos con la API de ' + stage, async () => {
+      await select(stage);
+      const component = editor(stage);
+      const form = component.form;
+      form.controls.signatures.setValue(['surface-removal']);
+      form.controls.deployment.setValue('combined');
+      await render();
+      for (const entry of boundaries[stage]) {
+        const { field, low, high, key } = entry;
+        const control = form.get(field)!;
+        const hasIssue = () =>
+          notePhaseIssueDetails(note, stage, component.draft()).some((issue) => issue.key === key);
+        control.setValue(null);
+        expect(control.valid, field + ' acepta borrador vacío').toBe(true);
+        expect(hasIssue(), field + ' requerido para validar').toBe(true);
+        const input = fixture.nativeElement.querySelector('input[formControlName="' + field + '"]');
+        expect(input, field).not.toBeNull();
+        for (const value of [low, high]) {
+          control.setValue(value);
+          expect(control.valid, field + ' ' + value).toBe(true);
+          expect(input.validity.valid, field + ' validez nativa ' + value).toBe(true);
+          expect(hasIssue(), field + ' ' + value).toBe(false);
+        }
+        const invalid = [low > 0 ? Math.max(0, low - 1) : -1, high + 1];
+        if ('integer' in entry) invalid.push(low + 0.5);
+        for (const value of invalid) {
+          control.setValue(value);
+          expect(control.invalid, field + ' ' + value).toBe(true);
+          expect(hasIssue(), field + ' ' + value).toBe(true);
+        }
+      }
+    });
+  }
+
+  it('solo exige la profundidad con remoción y cuatro canales con duplicación', async () => {
+    const first = editor('indications');
+    first.form.controls.signatures.setValue(['surface-removal']);
+    first.form.controls.depressionDepthCm.setValue(2);
+    await render();
+    expect(first.form.invalid).toBe(true);
+    first.form.controls.signatures.setValue(['vegetation-change']);
+    await render();
+    expect(first.form.valid).toBe(true);
+    expect(
+      notePhaseIssueDetails(note, 'indications', first.draft()).some(
+        (i) => i.key === 'depressionDepth',
+      ),
+    ).toBe(false);
+    await select('surveillance');
+    const third = editor('surveillance');
+    third.form.controls.deployment.setValue('combined');
+    third.form.controls.coveredChannels.setValue(1);
+    await render();
+    expect(third.form.invalid).toBe(true);
+    third.form.controls.deployment.setValue('ground');
+    await render();
+    expect(third.form.valid).toBe(true);
+    third.form.controls.deployment.setValue('combined');
+    third.form.controls.duplicatedChannelConfiguration.setValue(true);
+    for (const channels of [3, 4]) {
+      third.form.controls.coveredChannels.setValue(channels);
+      expect(
+        notePhaseIssueDetails(note, 'surveillance', third.draft()).some(
+          (i) => i.key === 'duplicatedChannels',
+        ),
+      ).toBe(channels < 4);
+    }
+  });
+
+  it('acepta valores positivos menores a 0.1 y conserva los máximos de la fase 1', () => {
+    const first = editor('indications');
+    for (const [field, max] of [
+      ['flightDurationMin', 43],
+      ['payloadLb', 19.1],
+      ['missionSpeedMph', 56],
+    ] as const) {
+      const control = first.form.controls[field];
+      for (const value of [0.0001, 0.05, max]) {
+        control.setValue(value);
+        expect(control.valid).toBe(true);
+      }
+      for (const value of [-1, 0, max + 0.1]) {
+        control.setValue(value);
+        expect(control.invalid).toBe(true);
+      }
+    }
+  });
+
+  it('conserva la zona elegida del sitio en cada fase sin usar la del navegador', async () => {
+    for (const [stage, zone] of [
+      ['indications', 'America/Monterrey'],
+      ['surveillance', 'America/New_York'],
+    ] as const) {
+      await select(stage);
+      const current = editor(stage);
+      const control = current.form.controls.eventTimeZone;
+      expect(control?.value).toBe('');
+      control.setValue(zone);
+      expect(current.draft()[stage]).toMatchObject({ eventTimeZone: zone });
+    }
+    await select('indications');
+    expect(editor('indications').form.get('eventTimeZone')?.value).toBe('America/Monterrey');
   });
 
   it('conserva campos inválidos y evidencia a medio escribir al cambiar de fase', async () => {

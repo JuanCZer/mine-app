@@ -218,7 +218,7 @@ HARNESS = r'''
 using System.Text.Json;
 using Notes.Api.Import;
 
-if (args.Length != 3) throw new ArgumentException("notes, exported detection and stored detection fixture paths are required");
+if (args.Length != 4) throw new ArgumentException("notes, detection, stored detection and coordinate fixture paths are required");
 
 var owner = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
 var owners = new LegacyOwnerMapping(new Dictionary<string, Guid> { ["legacy-operator"] = owner });
@@ -228,6 +228,13 @@ var importer = new LegacyNoteImporter(catalogs);
 var source = new LegacyImportSource("notes-fixture", args[0], LegacySourceKind.Notes);
 var analysis = await importer.AnalyzeAsync(source, owners, zones);
 var again = await importer.AnalyzeAsync(source, owners, zones);
+var pairs = await importer.AnalyzeAsync(new LegacyImportSource("pairs", args[3], LegacySourceKind.Notes), owners, zones);
+foreach (var row in pairs.Records.Take(2))
+    Assert(row.RequiresQuarantine && row.Issues.Any(i => i.Code == "coordinates-incomplete"),
+        "a single coordinate must be quarantined before inserting an incident");
+foreach (var row in pairs.Records.Skip(2))
+    Assert(!row.Issues.Any(i => i.Code is "coordinates-incomplete" or "latitude-invalid" or "longitude-invalid"),
+        "both coordinate limits and the missing pair must be accepted");
 
 Assert(analysis.Records.Count == 5, "all note fixtures must be analyzed");
 Assert(analysis.SourceHash.Length == 64, "source checksum must be SHA-256 hex");
@@ -509,6 +516,11 @@ class LegacyImportContractTests(unittest.TestCase):
             notes = temp / "notes.json"
             detection = temp / "detection.json"
             stored_detection = temp / "stored-detection.json"
+            pairs = temp / "pairs.json"
+            pairs.write_text(json.dumps([{"id": str(i), **coordinates} for i, coordinates in enumerate([
+                {"altitude": 1}, {"longitude": 1}, {}, {"altitude": -90, "longitude": 180},
+                {"altitude": 90, "longitude": -180}
+            ])]))
             notes.write_text(json.dumps(NOTES_FIXTURE, ensure_ascii=False, separators=(",", ":")))
             detection.write_text(json.dumps(DETECTION_FIXTURE, ensure_ascii=False, separators=(",", ":")))
             stored_detection.write_text(json.dumps({"version": 1, "cases": DETECTION_FIXTURE["cases"]}, ensure_ascii=False, separators=(",", ":")))
@@ -529,7 +541,7 @@ class LegacyImportContractTests(unittest.TestCase):
             (temp / "Program.cs").write_text(HARNESS)
 
             completed = subprocess.run(
-                ["dotnet", "run", "--project", str(temp / "Harness.csproj"), "--", str(notes), str(detection), str(stored_detection)],
+                ["dotnet", "run", "--project", str(temp / "Harness.csproj"), "--", str(notes), str(detection), str(stored_detection), str(pairs)],
                 cwd=ROOT,
                 text=True,
                 stdout=subprocess.PIPE,

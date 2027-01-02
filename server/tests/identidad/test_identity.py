@@ -27,6 +27,8 @@ class IdentityTests(unittest.TestCase):
             result = subprocess.run(['dotnet', 'run', '--no-build', '--project', str(PROJECT), '--', name, str(Path(directory)/'identity.db')], env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_bootstrap_and_runtime_share_only_identity_policy(self): self.scenario('identity-policy')
+    def test_cancel_initial_lookup(self): self.scenario('cancel-read')
     def test_user_survives_recreated_provider(self): self.scenario('persistence')
     def test_inactive_account_rejected(self): self.scenario('inactive')
     def test_unknown_and_wrong_password_share_public_result(self): self.scenario('uniform')
@@ -44,6 +46,37 @@ class IdentityTests(unittest.TestCase):
     def test_session_rejects_zero_multiple_or_noncanonical_roles(self): self.scenario('session-role-cardinality')
     def test_change_password_policy_preserves_unicode_scalar_values(self): self.scenario('change-password-policy-runes')
     def test_bootstrap_factory_requires_deploy_url_with_verify_full_tls(self): self.scenario('bootstrap-config')
+
+    def bootstrap_cli(self, role, deploy_url):
+        env = dict(os.environ, GDS_PROVISION_PASSWORD='unrelated-secret-marker')
+        env.update(POSTGRES_DEPLOY_URL=deploy_url, DOTNET_ENVIRONMENT='Production',
+                   ASPNETCORE_ENVIRONMENT='Production')
+        return subprocess.run(
+            ['dotnet', str(ROOT / 'server/bin/Debug/net10.0/MineApp.Api.dll'),
+             'provision-user', '--bootstrap', '--username', 'initial.admin',
+             '--display-name', 'Initial Admin', '--role', role],
+            env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15,
+        )
+
+    def test_bootstrap_cli_rejects_other_roles_before_requesting_a_password(self):
+        for role in ('operador', 'validador'):
+            with self.subTest(role=role):
+                result = self.bootstrap_cli(role, 'Host=127.0.0.1;Port=1;Database=unused;Ssl Mode=VerifyFull')
+                self.assertEqual(result.returncode, 1)
+                self.assertIn('rol administrador', result.stdout)
+
+    def test_bootstrap_cli_requires_stdin_even_with_a_provision_password_in_the_environment(self):
+        result = self.bootstrap_cli('administrador', 'Host=127.0.0.1;Port=1;Database=unused;Ssl Mode=VerifyFull')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('entrada estándar', result.stdout)
+        self.assertNotIn('unrelated-secret-marker', result.stdout + result.stderr)
+
+    def test_bootstrap_cli_rejects_insecure_deployment_connection_without_disclosure(self):
+        result = self.bootstrap_cli('administrador', 'Host=127.0.0.1;Password=private-marker;Ssl Mode=Disable')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('No se pudo aprovisionar', result.stderr)
+        self.assertNotIn('private-marker', result.stdout + result.stderr)
+        self.assertNotIn('Exception', result.stderr)
 
     def test_runtime_grants_remove_table_update_before_limited_column_grant(self):
         sql = (ROOT/'server/Database/apply.sql').read_text()

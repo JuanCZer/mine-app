@@ -23,7 +23,8 @@ export const routes: Routes = [
       {
         path: 'mapa/incidencia/:id',
         data: { titleKey: 'account.incidentDetailsTitle' },
-        loadComponent: () => import('./pages/map-incident/map-incident').then((m) => m.MapIncidentPage),
+        loadComponent: () =>
+          import('./pages/map-incident/map-incident').then((m) => m.MapIncidentPage),
       },
       {
         path: 'mapa',

@@ -50,7 +50,9 @@ export const es = {
   recordIntro: 'Consulta cada incidencia y el punto de validación en que se encuentra.',
   newIncident: '＋ Nueva incidencia',
   search: 'Buscar por identificador, indicio o área',
-  recordCount: '{count} REGISTROS',
+  loadMore: 'Cargar más registros',
+  loadingRecords: 'Cargando registros…',
+  recordCount: '{count} REGISTROS MOSTRADOS',
   recordTable: 'Tabla de incidencias',
   incident: 'Incidencia',
   validations: 'Validaciones',
@@ -188,7 +190,7 @@ export const es = {
     currentStage: 'Fase actual',
     phases: 'Fases',
   },
-  recordCountOne: '{count} REGISTRO',
+  recordCountOne: '{count} REGISTRO MOSTRADO',
 };
 
 export const en: typeof es = {
@@ -239,7 +241,9 @@ export const en: typeof es = {
   recordIntro: 'View each incident and its validation progress.',
   newIncident: '＋ New incident',
   search: 'Search by identifier, indication or area',
-  recordCount: '{count} RECORDS',
+  loadMore: 'Load more records',
+  loadingRecords: 'Loading records…',
+  recordCount: '{count} RECORDS SHOWN',
   recordTable: 'Incidents table',
   incident: 'Incident',
   validations: 'Validations',
@@ -377,5 +381,5 @@ export const en: typeof es = {
     currentStage: 'Current phase',
     phases: 'Phases',
   },
-  recordCountOne: '{count} RECORD',
+  recordCountOne: '{count} RECORD SHOWN',
 };

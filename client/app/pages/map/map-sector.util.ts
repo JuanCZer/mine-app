@@ -21,7 +21,12 @@ export function getSectorKey(latitude: number, longitude: number, size = SECTOR_
   return `${latBucket}:${lngBucket}`;
 }
 
-export function haversineDistanceMeters(latitude1: number, longitude1: number, latitude2: number, longitude2: number): number {
+export function haversineDistanceMeters(
+  latitude1: number,
+  longitude1: number,
+  latitude2: number,
+  longitude2: number,
+): number {
   const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
   const earthRadiusMeters = 6371000;
   const deltaLatitude = toRadians(latitude2 - latitude1);
@@ -29,12 +34,19 @@ export function haversineDistanceMeters(latitude1: number, longitude1: number, l
   const latitudeA = toRadians(latitude1);
   const latitudeB = toRadians(latitude2);
 
-  const a = Math.sin(deltaLatitude / 2) ** 2 + Math.cos(latitudeA) * Math.cos(latitudeB) * Math.sin(deltaLongitude / 2) ** 2;
+  const a =
+    Math.sin(deltaLatitude / 2) ** 2 +
+    Math.cos(latitudeA) * Math.cos(latitudeB) * Math.sin(deltaLongitude / 2) ** 2;
   const centralAngle = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return earthRadiusMeters * centralAngle;
 }
 
-export function buildProximityCircle(latitude: number, longitude: number, radiusMeters = 1000, segments = 64): [number, number][] {
+export function buildProximityCircle(
+  latitude: number,
+  longitude: number,
+  radiusMeters = 1000,
+  segments = 64,
+): [number, number][] {
   const points: [number, number][] = [];
   const earthRadiusMeters = 6371000;
   const angularDistance = radiusMeters / earthRadiusMeters;
@@ -45,12 +57,14 @@ export function buildProximityCircle(latitude: number, longitude: number, radius
     const bearing = (index / segments) * Math.PI * 2;
     const lat = Math.asin(
       Math.sin(centerLatitude) * Math.cos(angularDistance) +
-      Math.cos(centerLatitude) * Math.sin(angularDistance) * Math.cos(bearing),
+        Math.cos(centerLatitude) * Math.sin(angularDistance) * Math.cos(bearing),
     );
-    const lon = centerLongitude + Math.atan2(
-      Math.sin(bearing) * Math.sin(angularDistance) * Math.cos(centerLatitude),
-      Math.cos(angularDistance) - Math.sin(centerLatitude) * Math.sin(lat),
-    );
+    const lon =
+      centerLongitude +
+      Math.atan2(
+        Math.sin(bearing) * Math.sin(angularDistance) * Math.cos(centerLatitude),
+        Math.cos(angularDistance) - Math.sin(centerLatitude) * Math.sin(lat),
+      );
     points.push([(lon * 180) / Math.PI, (lat * 180) / Math.PI]);
   }
 
@@ -90,5 +104,7 @@ export function buildSectorGrid(notes: SectorNote[]): SectorCell[] {
     });
   }
 
-  return Array.from(counts.values()).sort((first, second) => second.count - first.count || first.key.localeCompare(second.key));
+  return Array.from(counts.values()).sort(
+    (first, second) => second.count - first.count || first.key.localeCompare(second.key),
+  );
 }

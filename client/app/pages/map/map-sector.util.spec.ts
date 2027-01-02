@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { buildProximityCircle, buildSectorGrid, getSectorColor, getSectorKey, haversineDistanceMeters } from './map-sector.util';
+import {
+  buildProximityCircle,
+  buildSectorGrid,
+  getSectorColor,
+  getSectorKey,
+  haversineDistanceMeters,
+} from './map-sector.util';
 
 describe('map sector util', () => {
   it('groups notes into the same stable sector cell', () => {
     const grid = buildSectorGrid([
       { id: 'a', latitude: 19.4326, longitude: -99.1332 },
       { id: 'b', latitude: 19.4342, longitude: -99.1326 },
-      { id: 'c', latitude: 30.7000, longitude: -99.5000 },
+      { id: 'c', latitude: 30.7, longitude: -99.5 },
     ]);
 
     expect(grid).toHaveLength(2);
@@ -40,12 +46,21 @@ describe('map sector util', () => {
     const within = { latitude: start.latitude + 0.008, longitude: start.longitude };
     const outside = { latitude: start.latitude + 0.02, longitude: start.longitude };
 
-    expect(haversineDistanceMeters(start.latitude, start.longitude, within.latitude, within.longitude)).toBeLessThan(1000);
-    expect(haversineDistanceMeters(start.latitude, start.longitude, outside.latitude, outside.longitude)).toBeGreaterThan(1000);
+    expect(
+      haversineDistanceMeters(start.latitude, start.longitude, within.latitude, within.longitude),
+    ).toBeLessThan(1000);
+    expect(
+      haversineDistanceMeters(start.latitude, start.longitude, outside.latitude, outside.longitude),
+    ).toBeGreaterThan(1000);
 
     const circle = buildProximityCircle(start.latitude, start.longitude, 1000);
     expect(circle.length).toBeGreaterThan(12);
-    const firstPointDistance = haversineDistanceMeters(start.latitude, start.longitude, circle[0][1], circle[0][0]);
+    const firstPointDistance = haversineDistanceMeters(
+      start.latitude,
+      start.longitude,
+      circle[0][1],
+      circle[0][0],
+    );
     expect(firstPointDistance).toBeGreaterThan(900);
     expect(firstPointDistance).toBeLessThan(1100);
   });

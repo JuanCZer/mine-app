@@ -834,6 +834,36 @@ WHERE c.column_name IS NULL OR c.data_type <> expected.data_type
    OR c.is_nullable <> expected.is_nullable
    OR c.column_default IS DISTINCT FROM expected.column_default;
 
+-- Compare NOT NULL by column across versions, independently of generated constraint names.
+WITH expected(table_name, column_name) AS (VALUES
+    ('identity_idempotency_receipts', 'key_sha256'),
+    ('identity_idempotency_receipts', 'actor_user_id'),
+    ('identity_idempotency_receipts', 'payload_sha256'),
+    ('identity_idempotency_receipts', 'user_id'),
+    ('identity_idempotency_receipts', 'created_at'),
+    ('identity_idempotency_receipts', 'expires_at'),
+    ('identity_rate_limit_key_state', 'key_id'),
+    ('identity_rate_limit_key_state', 'state'),
+    ('identity_rate_limit_key_state', 'changed_at'),
+    ('identity_rate_limits', 'key_id'),
+    ('identity_rate_limits', 'bucket_hmac'),
+    ('identity_rate_limits', 'window_started_at'),
+    ('identity_rate_limits', 'window_ends_at'),
+    ('identity_rate_limits', 'attempt_count'),
+    ('identity_rate_limits', 'expires_at')
+), actual AS (
+    SELECT r.relname::text AS table_name, a.attname::text AS column_name
+    FROM pg_catalog.pg_attribute a
+    JOIN pg_catalog.pg_class r ON r.oid = a.attrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace
+    WHERE n.nspname = 'app' AND r.relname IN (SELECT table_name FROM expected)
+      AND a.attnum > 0 AND NOT a.attisdropped AND a.attnotnull
+)
+SELECT 'identity_problem:identity_columns' AS report,
+       pg_catalog.format('app.%I.%I', table_name, column_name) AS detail
+FROM expected FULL JOIN actual USING (table_name, column_name)
+WHERE expected.column_name IS NULL OR actual.column_name IS NULL;
+
 SELECT 'identity_problem:identity_tables' AS report, expected.table_name AS detail
 FROM (VALUES ('identity_idempotency_receipts'), ('identity_rate_limit_key_state'),
              ('identity_rate_limits')) expected(table_name)
@@ -1013,6 +1043,9 @@ WITH expected(
         'CHECK|key_id::text ~ ''^[a-z0-9][a-z0-9._-]{0,63}$''::text', false, false, true),
     ('app', 'identity_rate_limit_key_state', 'identity_rate_limit_key_state_state_check', 'c',
         'CHECK|state = ANY (ARRAY[''accepted''::text, ''active''::text, ''retained''::text, ''retired''::text])', false, false, true),
+    -- Constraint triggers have no column definition. The trigger report verifies events and function.
+    ('app', 'identity_rate_limit_key_state', 'trg_identity_rate_limit_active_key', 't',
+        NULL, true, true, true),
     ('app', 'identity_rate_limits', 'identity_rate_limits_pkey', 'p',
         'PRIMARY KEY|key_id,bucket_hmac,window_started_at', false, false, true),
     ('app', 'identity_rate_limits', 'identity_rate_limits_key_id_fkey', 'f',
@@ -1072,7 +1105,9 @@ actual AS (
     ) target_columns ON true
     WHERE (relation_namespace.nspname = 'app'
            AND relation.relname IN ('identity_idempotency_receipts',
-                                    'identity_rate_limit_key_state', 'identity_rate_limits'))
+                                    'identity_rate_limit_key_state', 'identity_rate_limits')
+           -- PostgreSQL 18 also lists NOT NULL here. Keep reporting unvalidated constraints.
+           AND (constraint_object.contype <> 'n' OR NOT constraint_object.convalidated))
        OR (relation_namespace.nspname = 'public' AND relation.relname = 'AspNetUsers'
            AND constraint_object.conname = 'AspNetUsers_ManagementVersion_check')
        OR (relation_namespace.nspname = 'public' AND relation.relname = 'AspNetUserRoles'

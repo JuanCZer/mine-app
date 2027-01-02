@@ -1,0 +1,142 @@
+{
+  "indications": [
+    {
+      "field": "flightDurationMin",
+      "key": "flightDuration",
+      "code": "flight_duration_required",
+      "low": 0.0001,
+      "high": 43,
+      "draftMax": 43
+    },
+    {
+      "field": "lidarPointRate",
+      "key": "lidarPointRate",
+      "code": "lidar_point_rate_required",
+      "low": 640000,
+      "high": 5000000,
+      "draftMax": 5000000
+    },
+    {
+      "field": "payloadLb",
+      "key": "payload",
+      "code": "payload_required",
+      "low": 0.05,
+      "high": 19.1,
+      "draftMax": 19.1
+    },
+    {
+      "field": "missionSpeedMph",
+      "key": "missionSpeed",
+      "code": "mission_speed_required",
+      "low": 0.1,
+      "high": 56,
+      "draftMax": 56
+    },
+    {
+      "field": "windKnots",
+      "key": "wind",
+      "code": "wind_speed_required",
+      "low": 0,
+      "high": 23,
+      "draftMax": 23
+    },
+    {
+      "field": "surfaceVariationMm",
+      "key": "surfaceVariation",
+      "code": "surface_variation_required",
+      "low": 0.0001,
+      "high": 1000,
+      "draftMax": 1000
+    },
+    {
+      "field": "depressionDepthCm",
+      "key": "depressionDepth",
+      "code": "depression_depth_required",
+      "low": 5,
+      "high": 15,
+      "draftMax": 100
+    }
+  ],
+  "reconnaissance": [
+    {
+      "field": "magneticReadingNt",
+      "key": "magneticReading",
+      "code": "magnetic_reading_required",
+      "low": 10,
+      "high": 100000,
+      "draftMax": 100000
+    },
+    {
+      "field": "gprDepthCm",
+      "key": "gprDepth",
+      "code": "gpr_depth_required",
+      "low": 0.05,
+      "high": 30,
+      "draftMax": 1000
+    },
+    {
+      "field": "rtkAccuracyCm",
+      "key": "rtkAccuracy",
+      "code": "rtk_accuracy_required",
+      "low": 1,
+      "high": 3,
+      "draftMax": 100
+    },
+    {
+      "field": "localizationAccuracyCm",
+      "key": "localizationAccuracy",
+      "code": "localization_accuracy_required",
+      "low": 0.0001,
+      "high": 5,
+      "draftMax": 100
+    }
+  ],
+  "surveillance": [
+    {
+      "field": "coveredChannels",
+      "key": "uavChannels",
+      "code": "uav_channels_required",
+      "low": 2,
+      "high": 100,
+      "draftMax": 100,
+      "integer": true
+    },
+    {
+      "field": "activeDeviceCount",
+      "key": "activeDevices",
+      "code": "active_devices_required",
+      "low": 0,
+      "high": 100000,
+      "draftMax": 100000,
+      "integer": true
+    }
+  ],
+  "mitigation": [
+    {
+      "field": "detectionAssets",
+      "key": "detectionAssets",
+      "code": "detection_assets_required",
+      "low": 2,
+      "high": 100,
+      "draftMax": 100,
+      "integer": true
+    },
+    {
+      "field": "interrogationAssets",
+      "key": "interrogationAssets",
+      "code": "interrogation_assets_required",
+      "low": 1,
+      "high": 100,
+      "draftMax": 100,
+      "integer": true
+    },
+    {
+      "field": "safetyMarginM",
+      "key": "safetyMargin",
+      "code": "safety_margin_required",
+      "low": 0.0001,
+      "high": 100000,
+      "draftMax": 100000
+    }
+  ]
+}

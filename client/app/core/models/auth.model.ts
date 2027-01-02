@@ -1,11 +1,6 @@
 export type AuthState = 'unknown' | 'authenticated' | 'anonymous' | 'unavailable';
 
-export type ApiFailureKind =
-  | 'unauthorized'
-  | 'forbidden'
-  | 'rate-limited'
-  | 'network'
-  | 'server';
+export type ApiFailureKind = 'unauthorized' | 'forbidden' | 'rate-limited' | 'network' | 'server';
 
 export type ApiErrorCode =
   | 'validation_failed'

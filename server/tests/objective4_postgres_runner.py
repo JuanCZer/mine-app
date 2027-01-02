@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from copy import copy
 from pathlib import Path
 from typing import Callable, Mapping
+import base64
 import http.cookiejar
 import json
 import os
@@ -179,6 +180,8 @@ class DisposablePostgres:
         self.deployer_password = "deploy_" + secrets.token_urlsafe(30)
         self.runtime = "gds_objective4_runtime"
         self.runtime_password = "runtime_" + secrets.token_urlsafe(30)
+        self.identity = "gds_objective4_identity"
+        self.identity_password = "identity_" + secrets.token_urlsafe(30)
         self.deployer_connection_string = ""
         self.runtime_connection_string = ""
         self.started = False
@@ -259,13 +262,21 @@ class DisposablePostgres:
             ["start", self.container_id], timeout=60, step="el inicio del PostgreSQL desechable"
         )
         self._wait_healthy()
+        self._configure_connections(self._published_port())
+
+    def _published_port(self):
         port_result = self.docker_run(
             ["port", self.container_id, "5432/tcp"], timeout=10, step="la lectura del puerto desechable"
         )
-        port = port_result.stdout.strip().rsplit(":", 1)[-1]
-        if not port.isdigit():
+        match = re.fullmatch(r"127\.0\.0\.1:([0-9]{1,5})", port_result.stdout.strip())
+        if not match or not 1 <= int(match[1]) <= 65535:
             raise RunnerError("Docker no devolvió un puerto local válido para PostgreSQL.")
-        self._bootstrap_logins()
+        return match[1]
+
+    def _configure_connections(self, port, *, bootstrap=True):
+        if bootstrap:
+            self._bootstrap_logins()
+        self.identity_connection_string = self._connection_string(port, self.identity, self.identity_password)
         self.deployer_connection_string = self._connection_string(
             port, self.deployer, self.deployer_password
         )
@@ -285,9 +296,9 @@ class DisposablePostgres:
 
     def _bootstrap_logins(self):
         statement = f"""
-        CREATE ROLE {self.deployer} LOGIN PASSWORD {self._literal(self.deployer_password)} CREATEROLE;
+        CREATE ROLE {self.deployer} LOGIN PASSWORD {self._literal(self.deployer_password)};
         CREATE ROLE {self.runtime} LOGIN PASSWORD {self._literal(self.runtime_password)};
-        ALTER DATABASE {self.database} OWNER TO {self.deployer};
+        CREATE ROLE {self.identity} LOGIN NOINHERIT PASSWORD {self._literal(self.identity_password)};
         """
         self.psql(statement, self.superuser, step="el bootstrap mínimo de roles aislados")
 
@@ -305,12 +316,12 @@ class DisposablePostgres:
     def apply_schema_twice(self):
         sql = DDL.read_text(encoding="utf-8")
         for pass_number in (1, 2):
-            self.psql(sql, self.deployer, timeout=180, step=f"apply.sql (pasada {pass_number})")
+            self.psql(sql, self.superuser, timeout=180, step=f"apply.sql (pasada {pass_number})")
         self.psql(
             f"""
             GRANT gds_db_deployer TO {self.deployer};
             GRANT gds_app_runtime TO {self.runtime};
-            ALTER ROLE {self.deployer} NOCREATEROLE;
+            GRANT gds_identity_admin TO {self.identity} WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
             """,
             self.superuser,
             step="la asignación de roles de base aislados",
@@ -366,6 +377,8 @@ class DisposablePostgres:
             ["restart", self.container_id], timeout=60, step="el reinicio del PostgreSQL desechable"
         )
         self._wait_healthy()
+        # Docker may allocate a new ephemeral port on restart. The roles already exist.
+        self._configure_connections(self._published_port(), bootstrap=False)
 
     def _validate_owned_identity(self, step: str):
         observed_id = self._inspect_identity(self.container_id, step)
@@ -416,7 +429,7 @@ class DisposablePostgres:
         self.started = True
         try:
             removed = subprocess.run(
-                [self.docker, "rm", "--force", self.container_id], cwd=ROOT,
+                [self.docker, "rm", "--force", "--volumes", self.container_id], cwd=ROOT,
                 env=_base_environment(os.environ), capture_output=True, text=True,
                 timeout=30, check=False,
             )
@@ -542,12 +555,12 @@ def _expect(actual, expected, label: str):
         raise RunnerError(f"Falló el escenario aislado '{label}': resultado HTTP inesperado.")
 
 
-def _provision(environment: Mapping[str, str], username: str, display_name: str, role: str, password: str):
+def _provision(environment: Mapping[str, str], username: str, display_name: str, role: str, password: str, *, bootstrap=False):
     provision_env = dict(environment)
     provision_env.pop("GDS_PROVISION_PASSWORD", None)
     _run(
         ["dotnet", "run", "--no-build", "--project", str(BACKEND), "--", "provision-user",
-         "--username", username, "--display-name", display_name, "--role", role],
+         *(["--bootstrap"] if bootstrap else []), "--username", username, "--display-name", display_name, "--role", role],
         env=provision_env, input_text=password + "\n", timeout=120,
         step="el aprovisionamiento aislado",
     )
@@ -562,11 +575,79 @@ def _load_phase_factory():
         sys.path.pop(0)
 
 
+def _verify_replicas(container, api, signed_in, username, password, directory, sessions):
+    # This database belongs to the disposable runner. Never rotate keys in an external environment.
+    replica_dir = directory / "replica"
+    replica_dir.mkdir(mode=0o700)
+    replacement = base64.b64encode(secrets.token_bytes(32)).decode()
+    key = {"IdentitySecurity__RateLimitHmacKeys__1__KeyId": "rate-limit-v2",
+           "IdentitySecurity__RateLimitHmacKeys__1__SecretBase64": replacement}
+    replica = ApiProcess({**api.environment, **key}, replica_dir)
+    peer = signed_in.clone()
+    sessions.append(peer)
+    try:
+        replica.start()
+        peer.move(replica.url)
+        _expect(peer.request("GET", "/api/auth/me")[0], 200, "sesión compartida entre réplicas")
+        _expect(signed_in.request("POST", "/api/auth/logout", csrf=True)[0], 204, "revocación inicial")
+        _expect(peer.request("GET", "/api/auth/me")[0], 401, "revocación en la otra réplica")
+        container.psql("""
+            BEGIN;
+            INSERT INTO app.identity_rate_limit_key_state (key_id, state) VALUES ('rate-limit-v2', 'accepted');
+            UPDATE app.identity_rate_limit_key_state SET state='retained', changed_at=now() WHERE key_id='rate-limit-v1';
+            UPDATE app.identity_rate_limit_key_state SET state='active', changed_at=now() WHERE key_id='rate-limit-v2';
+            COMMIT;
+        """, container.superuser, step="rotación temporal de la clave de cuota")
+        status, response, _ = signed_in.request("GET", "/api/health")
+        _expect(status, 503, "réplica sin la clave activa")
+        if response != {"status": "unavailable", "code": "identity_rate_limit_key_missing"}:
+            raise RunnerError("La sonda de rotación no devolvió el código esperado.")
+        _expect(peer.request("GET", "/api/health")[0], 200, "réplica preparada")
+        _expect(peer.login(username, password)[0], 200, "login después de rotar")
+        if container.scalar("SELECT count(*) FROM app.identity_rate_limits WHERE key_id='rate-limit-v2'",
+                            container.superuser) < 1:
+            raise RunnerError("No se observó la nueva clave de cuota en uso.")
+        api.environment.update(key)
+        api.restart()
+        peer.move(api.url)
+        _expect(peer.request("GET", "/api/auth/me")[0], 200, "réplica recuperada")
+    finally:
+        replica.stop()
+    ensure_secrets_absent(
+        replica.log_path.read_bytes() + api.log_path.read_bytes() + b"".join(peer.observed),
+        [replacement.encode(), password.encode(), container.identity_password.encode(),
+         container.runtime_password.encode(),
+         api.environment["IdentitySecurity__RateLimitHmacKeys__0__SecretBase64"].encode()],
+    )
+
+
+def _verify_audit_delivery(log: bytes, trace: bytes):
+    # A real local receiver, never the machine's syslog or an external destination.
+    with tempfile.TemporaryDirectory(dir="/tmp") as state, \
+            socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as receiver:
+        address = str(Path(state) / "receiver")
+        receiver.bind(address)
+        receiver.settimeout(2)
+        _run([sys.executable, str(ROOT / "scripts/audit-alerts.py"), state,
+              "--retention-days", "1", "--socket", address],
+             input_text=log.decode(), timeout=10, step="la exportación privada de la alerta")
+        try:
+            alert = receiver.recv(1024)
+        except TimeoutError as error:
+            raise RunnerError("El receptor no recibió la alerta 4101.") from error
+        if not re.fullmatch(rb"<82>mineapp-audit: event=4101 utc=[0-9T:Z.-]+ trace=" + re.escape(trace), alert):
+            raise RunnerError("La alerta no corresponde al rechazo de la sesión.")
+        return alert + (Path(state) / "alerts.sqlite3").read_bytes()
+
+
 def _integration_scenarios(container: DisposablePostgres):
     container.apply_schema_twice()
     _run(["dotnet", "build", str(BACKEND), "--nologo"], timeout=180, step="el build del backend")
 
     suffix = secrets.token_hex(4)
+    admin_name = f"objective4.admin.{suffix}"
+    admin_password = secrets.token_urlsafe(28)
+    rate_key = base64.b64encode(secrets.token_bytes(32)).decode()
     owner_name = f"objective4.validator.{suffix}"
     outsider_name = f"objective4.operator.{suffix}"
     inactive_name = f"objective4.inactive.{suffix}"
@@ -579,9 +660,25 @@ def _integration_scenarios(container: DisposablePostgres):
         directory = Path(directory_name)
         key_ring = directory / "keys"
         key_ring.mkdir(mode=0o700)
-        environment = runtime_environment(os.environ, container.runtime_connection_string, key_ring)
+        def create_api():
+            environment = runtime_environment(os.environ, container.runtime_connection_string, key_ring)
+            environment.update(ConnectionStrings__IdentityAdmin=container.identity_connection_string,
+                               Logging__Console__FormatterName="json",
+                               Logging__Console__FormatterOptions__UseUtcTimestamp="true",
+                               Logging__Console__FormatterOptions__TimestampFormat="yyyy-MM-ddTHH:mm:ss.fffZ",
+                               IdentitySecurity__RateLimitHmacKeys__0__KeyId="rate-limit-v1",
+                               IdentitySecurity__RateLimitHmacKeys__0__SecretBase64=rate_key)
+            return ApiProcess(environment, directory)
+        bootstrap_env = dict(_base_environment(os.environ), ASPNETCORE_ENVIRONMENT="Testing",
+                             POSTGRES_DEPLOY_URL=container.deployer_connection_string)
+        _provision(bootstrap_env, admin_name, "Administrador de prueba", "administrador",
+                   admin_password, bootstrap=True)
+        actor = container.psql('SELECT "Id" FROM public."AspNetUsers";', container.deployer)
+        if not re.fullmatch(r"[a-f0-9-]{36}", actor):
+            raise RunnerError("El bootstrap debe crear exactamente un administrador.")
+        # Bind the synthetic operator only to the fixture CLI. The HTTP API retains its own roles.
         deployer_environment = runtime_environment(
-            os.environ, container.deployer_connection_string, key_ring
+            os.environ, container.deployer_connection_string + f";Options=-c app.actor_user_id={actor}", key_ring
         )
         _provision(deployer_environment, owner_name, "Validador Objetivo 4", "validador", owner_password)
         _provision(deployer_environment, outsider_name, "Operador Objetivo 4", "operador", outsider_password)
@@ -595,7 +692,7 @@ def _integration_scenarios(container: DisposablePostgres):
         if not owner_password_hash:
             raise RunnerError("La cuenta sintética no contiene un hash Identity verificable.")
 
-        api = ApiProcess(environment, directory)
+        api = create_api()
         sessions: list[HttpSession] = []
         try:
             api.start()
@@ -623,7 +720,10 @@ def _integration_scenarios(container: DisposablePostgres):
 
             normalized_inactive = inactive_name.upper().replace("'", "''")
             container.psql(
-                f'''UPDATE public."AspNetUsers" SET "IsActive"=false WHERE "NormalizedUserName"='{normalized_inactive}';''',
+                f"""BEGIN;
+                SET LOCAL app.actor_user_id='{actor}';
+                UPDATE public."AspNetUsers" SET "IsActive"=false WHERE "NormalizedUserName"='{normalized_inactive}';
+                COMMIT;""",
                 container.deployer,
                 step="la desactivación administrativa de la cuenta sintética",
             )
@@ -695,6 +795,7 @@ def _integration_scenarios(container: DisposablePostgres):
 
             api.stop()
             container.restart()
+            api = create_api()
             api.start()
             for session in sessions:
                 session.move(api.url)
@@ -727,7 +828,7 @@ def _integration_scenarios(container: DisposablePostgres):
                 FROM app.incident_events event
                 JOIN app.incidents incident ON incident.id=event.incident_id
                 WHERE incident.public_id='{quoted_note_id}'
-                  AND event.event_text <> 'Incidencia registrada. Fase 1 habilitada.';
+                  AND event.metadata->>'code' IN ('phase_saved','phase_validated','workflow_closed');
             """)
             if validations != 4 or phase_events != 8:
                 raise RunnerError("La persistencia SQL no contiene cuatro validaciones y ocho eventos de fase.")
@@ -750,14 +851,32 @@ def _integration_scenarios(container: DisposablePostgres):
                 _expect(status, 200, f"validar {stage} del falso positivo")
             if false_positive["workflow"]["status"] != "discarded":
                 raise RunnerError("El reconocimiento falso positivo no cerró el flujo como descartado.")
+
+            # Only the disposable cluster is affected. A failed audit must not issue a session.
+            blocked = HttpSession(api.url)
+            sessions.append(blocked)
+            container.psql("REVOKE INSERT ON app.audit_events FROM gds_app_runtime", container.superuser)
+            try:
+                _expect(blocked.login(outsider_name, outsider_password)[0], 503, "fallo de auditoría")
+                trace = re.search(rb"(?i)X-Correlation-ID: ([^\r\n]+)", blocked.observed[-1])
+                _expect(blocked.request("GET", "/api/auth/me")[0], 401, "sesión sin auditoría")
+            finally:
+                container.psql("GRANT INSERT ON app.audit_events TO gds_app_runtime", container.superuser)
+            _expect(blocked.login(outsider_name, outsider_password)[0], 200, "auditoría recuperada")
+            _verify_replicas(container, api, blocked, outsider_name, outsider_password, directory, sessions)
         finally:
             api.stop()
 
-        evidence = b"\n".join(body for session in sessions for body in session.observed)
+        log = api.log_path.read_bytes()
+        if not trace or b"Authentication audit write failed (PostgresException) " + trace[1] not in log:
+            raise RunnerError("No se observó el aviso correlacionado de escritura de auditoría.")
+        evidence = _verify_audit_delivery(log, trace[1])
+        evidence += b"\n".join(body for session in sessions for body in session.observed)
         if api.log_path.exists():
             evidence += b"\n" + api.log_path.read_bytes()
         forbidden = [
             container.superuser_password.encode(), container.deployer_password.encode(),
+            container.identity_password.encode(), admin_password.encode(), rate_key.encode(),
             container.runtime_password.encode(), owner_password.encode(), outsider_password.encode(),
             inactive_password.encode(), invalid_password.encode(), owner_password_hash.encode(),
         ]

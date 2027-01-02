@@ -23,6 +23,7 @@ PHASE_FIELDS = {
         "actionableAlertGenerated": "actionable_alert_generated",
         "personnelNotExposed": "personnel_not_exposed",
         "coordinateTransferredToVeles": "coordinate_transferred_to_veles",
+        "eventTimeZone": "event_time_zone",
         "observedAt": "observed_at",
         "collectionSource": "collection_source_code",
         "signatures": "phase_indication_signatures",
@@ -42,6 +43,7 @@ PHASE_FIELDS = {
         "fusionCompleted": "fusion_completed",
     },
     "surveillance": {
+        "eventTimeZone": "event_time_zone",
         "observationStartedAt": "observation_started_at",
         "observationEndedAt": "observation_ended_at",
         "radioTechnologies": "phase_radio_technologies",

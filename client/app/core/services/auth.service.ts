@@ -79,7 +79,11 @@ export class AuthService {
     }
   }
 
-  async changePassword(currentPassword: string, newPassword: string, confirmation: string): Promise<void> {
+  async changePassword(
+    currentPassword: string,
+    newPassword: string,
+    confirmation: string,
+  ): Promise<void> {
     await firstValueFrom(this.http.get<void>(`${API_URL}/csrf`));
     await firstValueFrom(
       this.http.post<void>(`${API_URL}/change-password`, {
@@ -107,9 +111,10 @@ export class AuthService {
     this.authState.set('anonymous');
     const current = this.router.url;
     const preserveReturnUrl = options.preserveReturnUrl ?? true;
-    const queryParams = preserveReturnUrl && current && current !== '/' && !current.startsWith('/login')
-      ? { returnUrl: current }
-      : undefined;
+    const queryParams =
+      preserveReturnUrl && current && current !== '/' && !current.startsWith('/login')
+        ? { returnUrl: current }
+        : undefined;
     await this.router.navigate(['/login'], { queryParams });
   }
 
@@ -120,7 +125,10 @@ export class AuthService {
     }
     if (kind === 'forbidden') {
       const apiError = this.parseError(error);
-      if (apiError?.code === 'password_change_required' && this.router.url !== '/cuenta/contrasena') {
+      if (
+        apiError?.code === 'password_change_required' &&
+        this.router.url !== '/cuenta/contrasena'
+      ) {
         void this.router.navigateByUrl('/cuenta/contrasena');
       }
     }
@@ -153,7 +161,9 @@ export class AuthService {
   }
 
   private isStatus(error: unknown, status: number): boolean {
-    return typeof error === 'object' && error !== null && 'status' in error && error.status === status;
+    return (
+      typeof error === 'object' && error !== null && 'status' in error && error.status === status
+    );
   }
 
   private stateAfterFailure(error: unknown): AuthState {

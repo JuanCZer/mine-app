@@ -30,7 +30,7 @@ class SessionTests(unittest.TestCase):
             result = subprocess.run(['dotnet', 'run', '--no-build', '--project', str(PROJECT), '--', name, directory], cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-for scenario in ['anonymous', 'login', 'invalid', 'login-size', 'global-body-size', 'csrf', 'revocation', 'disabled', 'deleted', 'stamp', 'cookie', 'ownership', 'roles', 'rate', 'claims', 'secure', 'development', 'headers-production-https', 'headers-production-http', 'headers-development-https', 'headers-testing-https', 'forwarded-untrusted', 'forwarded-trusted', 'restart', 'role-change', 'limited-read', 'exception-logs', 'auth-audit', 'auth-audit-failure', 'auth-signin-failure']:
+for scenario in ['anonymous', 'login', 'invalid', 'login-size', 'global-body-size', 'csrf', 'revocation', 'disabled', 'deleted', 'stamp', 'cookie', 'ownership', 'roles', 'rate', 'claims', 'secure', 'development', 'headers-production-https', 'headers-production-http', 'headers-development-https', 'headers-testing-https', 'forwarded-untrusted', 'forwarded-trusted', 'restart', 'role-change', 'limited-read', 'exception-logs', 'auth-audit', 'auth-abort-after-credentials', 'auth-audit-failure', 'auth-signin-failure']:
     setattr(SessionTests, 'test_' + scenario, lambda self, name=scenario: self.scenario(name))
 
 SessionTests.test_mandatory_password_session_only_reaches_four_allowed_routes = lambda self: self.scenario('mandatory-password-routes')

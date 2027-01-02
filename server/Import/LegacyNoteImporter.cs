@@ -253,6 +253,9 @@ public sealed class LegacyNoteImporter(ILegacyCatalogLookup catalogs)
         List<LegacyImportIssue> issues,
         bool includeDetectionLatitude = false)
     {
+        if (element.TryGetProperty(includeDetectionLatitude ? "latitude" : "altitude", out _)
+            != element.TryGetProperty("longitude", out _))
+            AddOnce(issues, Block("coordinates-incomplete", "Se requieren ambas coordenadas o ninguna."));
         ValidateCoordinate(element, "altitude", -90, 90, "latitude-invalid", "La latitud heredada está fuera del rango permitido.", issues);
         if (includeDetectionLatitude)
             ValidateCoordinate(element, "latitude", -90, 90, "latitude-invalid", "La latitud heredada está fuera del rango permitido.", issues);

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Options;
 
@@ -15,6 +16,32 @@ public sealed class HttpSecuritySettings
     // Reporting needs an explicitly configured destination; the default policy has none.
     public bool EnableContentSecurityPolicyReportOnly { get; set; } = false;
     public string ContentSecurityPolicyReportOnly { get; set; } = DefaultReportOnlyPolicy;
+
+    internal bool HasValidReportingGroup()
+    {
+        if (!EnableContentSecurityPolicyReportOnly) return true;
+        var policy = ContentSecurityPolicyReportOnly;
+        if (string.IsNullOrWhiteSpace(policy) || policy.Length > 4096
+            || policy.Any(c => c != '\t' && (c < ' ' || c > '~')))
+            return false;
+
+        // The proxy maps each report-to name to a Reporting-Endpoints dictionary key.
+        foreach (var item in policy.Split(','))
+        {
+            var found = false;
+            foreach (var directive in item.Split(';'))
+            {
+                var parts = directive.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length == 0 || !parts[0].Equals("report-to", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (found || parts.Length != 2 || !Regex.IsMatch(parts[1], @"\A[a-z*][a-z0-9_.*-]*\z"))
+                    return false;
+                found = true;
+            }
+            if (!found) return false;
+        }
+        return true;
+    }
 }
 
 public static class HttpSecurityExtensions
@@ -23,13 +50,8 @@ public static class HttpSecurityExtensions
     {
         builder.Services.AddOptions<HttpSecuritySettings>()
             .Bind(builder.Configuration.GetSection("HttpSecurity"))
-            .Validate(settings =>
-                    !settings.EnableContentSecurityPolicyReportOnly
-                    || (!string.IsNullOrWhiteSpace(settings.ContentSecurityPolicyReportOnly)
-                        && settings.ContentSecurityPolicyReportOnly.Length <= 4096
-                        && !settings.ContentSecurityPolicyReportOnly.Contains('\r')
-                        && !settings.ContentSecurityPolicyReportOnly.Contains('\n')),
-                "HttpSecurity report-only CSP must be non-empty, bounded and single-line when enabled.")
+            .Validate(settings => settings.HasValidReportingGroup(),
+                "HttpSecurity report-only CSP requires a single-line policy of at most 4096 characters and one valid report-to group per policy.")
             .ValidateOnStart();
 
         builder.Services.AddHsts(options =>

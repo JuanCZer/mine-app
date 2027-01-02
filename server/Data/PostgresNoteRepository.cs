@@ -8,7 +8,7 @@ using Notes.Api.Models;
 
 namespace Notes.Api.Data;
 
-public sealed class PostgresNoteRepository(
+public sealed partial class PostgresNoteRepository(
     PostgresDataSources database,
     IConfiguration configuration,
     CatalogService catalogs,
@@ -99,7 +99,7 @@ public sealed class PostgresNoteRepository(
             return loaded?.Note;
         }, cancellationToken);
 
-    public async Task<Note> Create(string userId, NoteInput input, CancellationToken cancellationToken = default) =>
+    public async Task<Note> Create(string userId, NoteInput input, CancellationToken cancellationToken = default, string? correlationId = null) =>
         await Database(async connection =>
         {
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
@@ -128,13 +128,13 @@ public sealed class PostgresNoteRepository(
             }
 
             await InsertEventAsync(connection, transaction, incidentId, userId, WorkflowEventMessages.Created(), 0, cancellationToken);
-            await InsertAuditAsync(connection, transaction, userId, incidentId, "incident.create", "succeeded", 0, cancellationToken);
-            var created = (await LoadAsync(connection, transaction, userId, publicId, false, cancellationToken))!.Note;
+            await InsertAuditAsync(connection, transaction, userId, incidentId, "incident.create", "succeeded", 0, correlationId, cancellationToken);
+            var created = await ReadMutationResultAsync(connection, transaction, userId, publicId, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return created;
         }, cancellationToken);
 
-    public Task<Note?> Update(string userId, string id, NoteInput input, CancellationToken cancellationToken = default) =>
+    public Task<Note?> Update(string userId, string id, NoteInput input, CancellationToken cancellationToken = default, string? correlationId = null) =>
         Mutate(userId, id, async (connection, transaction, loaded) =>
         {
             WorkflowRules.CheckRevision(loaded.Note, input.ExpectedRevision);
@@ -154,10 +154,10 @@ public sealed class PostgresNoteRepository(
             command.Parameters.AddWithValue("id", loaded.InternalId);
             command.Parameters.AddWithValue("expected", loaded.Note.Revision);
             EnsureOne(await command.ExecuteNonQueryAsync(cancellationToken));
-            await InsertAuditAsync(connection, transaction, userId, loaded.InternalId, "incident.update", "succeeded", loaded.Note.Revision + 1, cancellationToken);
+            await InsertAuditAsync(connection, transaction, userId, loaded.InternalId, "incident.update", "succeeded", loaded.Note.Revision + 1, correlationId, cancellationToken);
         }, cancellationToken);
 
-    public Task<bool> Delete(string userId, string id, int expectedRevision, CancellationToken cancellationToken = default) =>
+    public Task<bool> Delete(string userId, string id, int expectedRevision, CancellationToken cancellationToken = default, string? correlationId = null) =>
         Database(async connection =>
         {
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
@@ -173,12 +173,12 @@ public sealed class PostgresNoteRepository(
             command.Parameters.AddWithValue("id", loaded.InternalId);
             command.Parameters.AddWithValue("expected", loaded.Note.Revision);
             EnsureOne(await command.ExecuteNonQueryAsync(cancellationToken));
-            await InsertAuditAsync(connection, transaction, userId, loaded.InternalId, "incident.delete", "succeeded", loaded.Note.Revision + 1, cancellationToken);
+            await InsertAuditAsync(connection, transaction, userId, loaded.InternalId, "incident.delete", "succeeded", loaded.Note.Revision + 1, correlationId, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return true;
         }, cancellationToken);
 
-    public Task<Note?> SavePhase(string userId, string id, string stage, SavePhaseRequest request, CancellationToken cancellationToken = default) =>
+    public Task<Note?> SavePhase(string userId, string id, string stage, SavePhaseRequest request, CancellationToken cancellationToken = default, string? correlationId = null) =>
         Mutate(userId, id, async (connection, transaction, loaded) =>
         {
             WorkflowRules.CheckRevision(loaded.Note, request.ExpectedRevision);
@@ -200,10 +200,10 @@ public sealed class PostgresNoteRepository(
             var revision = await IncrementRevisionAsync(connection, transaction, loaded.InternalId, loaded.Note.Revision, null, cancellationToken);
             var number = Array.IndexOf(WorkflowRules.Stages, stage) + 1;
             await InsertEventAsync(connection, transaction, loaded.InternalId, userId, WorkflowEventMessages.Saved(number), revision, cancellationToken, request.Data.Review.Reviewer);
-            await InsertAuditAsync(connection, transaction, userId, loaded.InternalId, "phase.save", "succeeded", revision, cancellationToken, stage);
+            await InsertAuditAsync(connection, transaction, userId, loaded.InternalId, "phase.save", "succeeded", revision, correlationId, cancellationToken, stage);
         }, cancellationToken);
 
-    public Task<Note?> ValidatePhase(string userId, string id, string stage, ValidatePhaseRequest request, CancellationToken cancellationToken = default)
+    public Task<Note?> ValidatePhase(string userId, string id, string stage, ValidatePhaseRequest request, CancellationToken cancellationToken = default, string? correlationId = null)
     {
         var actorUserId = UserGuid(userId);
         if (actorUserId is null)
@@ -250,7 +250,7 @@ public sealed class PostgresNoteRepository(
             var number = Array.IndexOf(WorkflowRules.Stages, stage) + 1;
             var message = WorkflowEventMessages.Validated(number, status);
             await InsertEventAsync(connection, transaction, loaded.InternalId, userId, message, revision, cancellationToken, phase.Data.Review.Reviewer);
-            await InsertAuditAsync(connection, transaction, userId, loaded.InternalId, "phase.validate", "succeeded", revision, cancellationToken, stage);
+            await InsertAuditAsync(connection, transaction, userId, loaded.InternalId, "phase.validate", "succeeded", revision, correlationId, cancellationToken, stage);
         }, cancellationToken);
     }
 
@@ -266,9 +266,19 @@ public sealed class PostgresNoteRepository(
             var loaded = await LoadAsync(connection, transaction, userId, publicId, true, cancellationToken);
             if (loaded is null) { await transaction.RollbackAsync(cancellationToken); return null; }
             await action(connection, transaction, loaded);
+            // Keep the row lock until this command's revision, phases and events have been read.
+            var updated = await ReadMutationResultAsync(connection, transaction, userId, publicId, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return (await LoadAsync(connection, null, userId, publicId, false, cancellationToken))!.Note;
+            return updated;
         }, cancellationToken);
+    }
+
+    private async Task<Note> ReadMutationResultAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, string userId, string publicId,
+        CancellationToken cancellationToken)
+    {
+        var result = await LoadAsync(connection, transaction, userId, publicId, false, cancellationToken);
+        return result?.Note ?? throw new InvalidOperationException("Incident unavailable within its write transaction.");
     }
 
     private async Task<T> Database<T>(Func<NpgsqlConnection, Task<T>> action, CancellationToken cancellationToken)
@@ -282,7 +292,7 @@ public sealed class PostgresNoteRepository(
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception exception) when (exception is NpgsqlException or TimeoutException or InvalidOperationException)
         {
-            logger.LogWarning(exception, "PostgreSQL incident operation failed.");
+            logger.LogWarning("PostgreSQL incident operation failed ({Category}).", exception.GetType().Name);
             throw new NoteRepositoryUnavailableException(exception);
         }
     }
@@ -466,8 +476,10 @@ public sealed class PostgresNoteRepository(
     {
         var table = stage switch
         {
-            "indications" => "phase_indications", "reconnaissance" => "phase_reconnaissance",
-            "surveillance" => "phase_surveillance", "mitigation" => "phase_mitigation",
+            "indications" => "phase_indications",
+            "reconnaissance" => "phase_reconnaissance",
+            "surveillance" => "phase_surveillance",
+            "mitigation" => "phase_mitigation",
             _ => throw new WorkflowException("La fase indicada no existe.", "phase_not_found", 400)
         };
         var signatures = stage == "indications" ? await LoadCodesAsync(connection, transaction,
@@ -476,40 +488,83 @@ public sealed class PostgresNoteRepository(
             "SELECT technology_code FROM app.phase_radio_technologies WHERE phase_id=@phase_id ORDER BY technology_code", phaseId, cancellationToken) : [];
         var methods = stage == "surveillance" ? await LoadCodesAsync(connection, transaction,
             "SELECT method_code FROM app.phase_surveillance_methods WHERE phase_id=@phase_id ORDER BY method_code", phaseId, cancellationToken) : [];
-        await using var command = Command($"SELECT * FROM app.{table} WHERE phase_id=@phase_id", connection, transaction);
+        // Read NUMERIC as double to preserve positive values below System.Decimal's range.
+        // A missing event_time_zone on a pre-migration installation reads as NULL.
+        // Readiness and phase writes still require the migrated schema.
+        var columns = stage switch
+        {
+            "indications" => """
+                platform_code, blue_uas_ndaa_compliant, flight_duration_min::double precision, lidar_point_rate::double precision,
+                payload_lb::double precision, mission_speed_mph::double precision, wind_knots::double precision, terrain_model_reference,
+                differential_analysis_completed, surface_variation_mm::double precision, actionable_alert_generated, personnel_not_exposed,
+                coordinate_transferred_to_veles, observed_at_original, observed_at, collection_source_code,
+                alternative_causes, depression_depth_cm::double precision, to_jsonb(p)->>'event_time_zone' AS event_time_zone
+                """,
+            "reconnaissance" => """
+                magnetic_reading_nt::double precision, gpr_depth_cm::double precision, rtk_accuracy_cm::double precision,
+                localization_accuracy_cm::double precision, probability_code, priority_code, georeferenced_point_reference,
+                risk_map_reference, ai_classification_reference, fusion_completed
+                """,
+            "surveillance" => """
+                observation_started_at_original, observation_started_at, observation_ended_at_original, observation_ended_at,
+                deployment_code, covered_channels, duplicated_channel_configuration, active_device_count,
+                human_activity_code, environment_decision_code, to_jsonb(p)->>'event_time_zone' AS event_time_zone
+                """,
+            "mitigation" => """
+                coordinate_received, platform_code, protection_level_code, personnel_protection_confirmed,
+                equipment_protection_confirmed, detection_assets, interrogation_assets, gpr_coverage_overlap,
+                safety_margin_m::double precision, remote_interrogation_completed, artifact_type, orientation,
+                activation_mechanism, eod_handoff_reference, neutralization_result_code, route_result_code,
+                techint_composition, techint_manufacture, techint_signature, catalog_feedback_reference
+                """,
+            _ => "*"
+        };
+        await using var command = Command($"SELECT {columns} FROM app.{table} AS p WHERE p.phase_id=@phase_id", connection, transaction);
         command.Parameters.AddWithValue("phase_id", phaseId);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken)) return data;
         switch (stage)
         {
             case "indications":
-                return data with { Indications = new PhaseOneIntake(
-                    S(reader,"platform_code") ?? "", B(reader,"blue_uas_ndaa_compliant"), D(reader,"flight_duration_min"),
-                    D(reader,"lidar_point_rate"), D(reader,"payload_lb"), D(reader,"mission_speed_mph"), D(reader,"wind_knots"),
-                    S(reader,"terrain_model_reference") ?? "", B(reader,"differential_analysis_completed"), D(reader,"surface_variation_mm"),
-                    B(reader,"actionable_alert_generated"), B(reader,"personnel_not_exposed"), B(reader,"coordinate_transferred_to_veles"),
-                    OriginalTimestamp(reader,"observed_at_original","observed_at"), S(reader,"collection_source_code") ?? "", signatures,
-                    S(reader,"alternative_causes") ?? "", D(reader,"depression_depth_cm")) };
+                return data with
+                {
+                    Indications = new PhaseOneIntake(
+                    S(reader, "platform_code") ?? "", B(reader, "blue_uas_ndaa_compliant"), D(reader, "flight_duration_min"),
+                    D(reader, "lidar_point_rate"), D(reader, "payload_lb"), D(reader, "mission_speed_mph"), D(reader, "wind_knots"),
+                    S(reader, "terrain_model_reference") ?? "", B(reader, "differential_analysis_completed"), D(reader, "surface_variation_mm"),
+                    B(reader, "actionable_alert_generated"), B(reader, "personnel_not_exposed"), B(reader, "coordinate_transferred_to_veles"),
+                    OriginalTimestamp(reader, "observed_at_original", "observed_at"), S(reader, "collection_source_code") ?? "", signatures,
+                    S(reader, "alternative_causes") ?? "", D(reader, "depression_depth_cm"), S(reader, "event_time_zone") ?? "")
+                };
             case "reconnaissance":
-                return data with { Reconnaissance = new ReconnaissanceIntake(
-                    D(reader,"magnetic_reading_nt"), D(reader,"gpr_depth_cm"), D(reader,"rtk_accuracy_cm"), D(reader,"localization_accuracy_cm"),
-                    S(reader,"probability_code") ?? "", S(reader,"priority_code") ?? "", S(reader,"georeferenced_point_reference") ?? "",
-                    S(reader,"risk_map_reference") ?? "", S(reader,"ai_classification_reference") ?? "", B(reader,"fusion_completed")) };
+                return data with
+                {
+                    Reconnaissance = new ReconnaissanceIntake(
+                    D(reader, "magnetic_reading_nt"), D(reader, "gpr_depth_cm"), D(reader, "rtk_accuracy_cm"), D(reader, "localization_accuracy_cm"),
+                    S(reader, "probability_code") ?? "", S(reader, "priority_code") ?? "", S(reader, "georeferenced_point_reference") ?? "",
+                    S(reader, "risk_map_reference") ?? "", S(reader, "ai_classification_reference") ?? "", B(reader, "fusion_completed"))
+                };
             case "surveillance":
-                return data with { Surveillance = new SurveillanceIntake(
-                    OriginalTimestamp(reader,"observation_started_at_original","observation_started_at"),
-                    OriginalTimestamp(reader,"observation_ended_at_original","observation_ended_at"), radio, methods,
-                    S(reader,"deployment_code") ?? "", I(reader,"covered_channels"), B(reader,"duplicated_channel_configuration"),
-                    I(reader,"active_device_count"), S(reader,"human_activity_code") ?? "", S(reader,"environment_decision_code") ?? "") };
+                return data with
+                {
+                    Surveillance = new SurveillanceIntake(
+                    OriginalTimestamp(reader, "observation_started_at_original", "observation_started_at"),
+                    OriginalTimestamp(reader, "observation_ended_at_original", "observation_ended_at"), radio, methods,
+                    S(reader, "deployment_code") ?? "", I(reader, "covered_channels"), B(reader, "duplicated_channel_configuration"),
+                    I(reader, "active_device_count"), S(reader, "human_activity_code") ?? "", S(reader, "environment_decision_code") ?? "", S(reader, "event_time_zone") ?? "")
+                };
             case "mitigation":
-                return data with { Mitigation = new MitigationIntake(
-                    B(reader,"coordinate_received"), S(reader,"platform_code") ?? "", S(reader,"protection_level_code") ?? "",
-                    B(reader,"personnel_protection_confirmed"), B(reader,"equipment_protection_confirmed"), I(reader,"detection_assets"),
-                    I(reader,"interrogation_assets"), B(reader,"gpr_coverage_overlap"), D(reader,"safety_margin_m"), B(reader,"remote_interrogation_completed"),
-                    S(reader,"artifact_type") ?? "", S(reader,"orientation") ?? "", S(reader,"activation_mechanism") ?? "",
-                    S(reader,"eod_handoff_reference") ?? "", S(reader,"neutralization_result_code") ?? "", S(reader,"route_result_code") ?? "",
-                    S(reader,"techint_composition") ?? "", S(reader,"techint_manufacture") ?? "", S(reader,"techint_signature") ?? "",
-                    S(reader,"catalog_feedback_reference") ?? "") };
+                return data with
+                {
+                    Mitigation = new MitigationIntake(
+                    B(reader, "coordinate_received"), S(reader, "platform_code") ?? "", S(reader, "protection_level_code") ?? "",
+                    B(reader, "personnel_protection_confirmed"), B(reader, "equipment_protection_confirmed"), I(reader, "detection_assets"),
+                    I(reader, "interrogation_assets"), B(reader, "gpr_coverage_overlap"), D(reader, "safety_margin_m"), B(reader, "remote_interrogation_completed"),
+                    S(reader, "artifact_type") ?? "", S(reader, "orientation") ?? "", S(reader, "activation_mechanism") ?? "",
+                    S(reader, "eod_handoff_reference") ?? "", S(reader, "neutralization_result_code") ?? "", S(reader, "route_result_code") ?? "",
+                    S(reader, "techint_composition") ?? "", S(reader, "techint_manufacture") ?? "", S(reader, "techint_signature") ?? "",
+                    S(reader, "catalog_feedback_reference") ?? "")
+                };
         }
         return data;
     }
@@ -546,19 +601,16 @@ public sealed class PostgresNoteRepository(
         string stage,
         CancellationToken cancellationToken)
     {
-        if (!CatalogRegistry.TryGetTable(key, out var table))
+        if (!CatalogRegistry.TryGetTable(key, out _))
             throw new CatalogRequestException($"La clave de catálogo '{key}' no es válida.", "catalog_key_invalid", parameters: new Dictionary<string, object?> { ["key"] = key });
 
-        // The table identifier comes from CatalogRegistry's closed whitelist. FOR SHARE
-        // prevents an administrator from changing vigencia/label until this save commits.
-        var sql = $"""
+        // The function holds a shared lock until this transaction ends. Runtime stays read-only.
+        const string sql = """
             SELECT id, code, label, sort_order, is_active, version, stage_codes
-            FROM app.{table}
-            WHERE code = @code
-              AND (cardinality(stage_codes) = 0 OR @stage = ANY(stage_codes))
-            FOR SHARE
+            FROM app.lock_catalog_option(@catalog_key, @code, @stage)
             """;
         await using var command = Command(sql, connection, transaction);
+        command.Parameters.AddWithValue("catalog_key", key);
         command.Parameters.AddWithValue("code", code);
         command.Parameters.AddWithValue("stage", stage);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -659,7 +711,11 @@ public sealed class PostgresNoteRepository(
                 lidar_point_rate=@lidar, payload_lb=@payload, mission_speed_mph=@speed, wind_knots=@wind,
                 terrain_model_reference=@terrain_model, differential_analysis_completed=@differential,
                 surface_variation_mm=@surface, actionable_alert_generated=@alert, personnel_not_exposed=@not_exposed,
-                coordinate_transferred_to_veles=@transferred, observed_at=@observed_at, observed_at_original=@observed,
+                coordinate_transferred_to_veles=@transferred, event_time_zone=@zone,
+                observed_at=CASE WHEN observed_at_original IS NOT DISTINCT FROM @observed
+                    AND event_time_zone IS NOT DISTINCT FROM @zone AND observed_at IS NOT NULL
+                    THEN observed_at ELSE @observed_at END,
+                observed_at_original=@observed,
                 collection_source_code=@source, alternative_causes=@causes, depression_depth_cm=@depth
             WHERE phase_id=@phase_id
             """, connection, transaction))
@@ -677,7 +733,10 @@ public sealed class PostgresNoteRepository(
             command.Parameters.AddWithValue("alert", value.ActionableAlertGenerated);
             command.Parameters.AddWithValue("not_exposed", value.PersonnelNotExposed);
             command.Parameters.AddWithValue("transferred", value.CoordinateTransferredToVeles);
-            AddTimestamp(command, "observed_at", ParseTimestamp(value.ObservedAt, legacyTimeZoneId));
+            var zone = SiteZone(value.EventTimeZone, legacyTimeZoneId, value.ObservedAt);
+            AddText(command, "zone", zone);
+            AddTimestamp(command, "observed_at", legacyTimeZoneId is null
+                ? EventTime.Resolve(value.ObservedAt, zone) : ParseTimestamp(value.ObservedAt, zone));
             AddText(command, "observed", EmptyToNull(value.ObservedAt));
             AddText(command, "source", EmptyToNull(value.CollectionSource));
             command.Parameters.AddWithValue("causes", value.AlternativeCauses);
@@ -714,16 +773,28 @@ public sealed class PostgresNoteRepository(
     private static async Task SaveSurveillanceAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid phaseId, SurveillanceIntake value, string? legacyTimeZoneId, CancellationToken cancellationToken)
     {
         await using (var command = Command("""
-            UPDATE app.phase_surveillance SET observation_started_at=@started_at, observation_started_at_original=@started,
-                observation_ended_at=@ended_at, observation_ended_at_original=@ended, deployment_code=@deployment,
+            UPDATE app.phase_surveillance SET event_time_zone=@zone,
+                observation_started_at=CASE WHEN observation_started_at_original IS NOT DISTINCT FROM @started
+                    AND event_time_zone IS NOT DISTINCT FROM @zone AND observation_started_at IS NOT NULL
+                    THEN observation_started_at ELSE @started_at END,
+                observation_started_at_original=@started,
+
+                observation_ended_at=CASE WHEN observation_ended_at_original IS NOT DISTINCT FROM @ended
+                    AND event_time_zone IS NOT DISTINCT FROM @zone AND observation_ended_at IS NOT NULL
+                    THEN observation_ended_at ELSE @ended_at END,
+                observation_ended_at_original=@ended, deployment_code=@deployment,
                 covered_channels=@channels, duplicated_channel_configuration=@duplicated, active_device_count=@devices,
                 human_activity_code=@activity, environment_decision_code=@decision
             WHERE phase_id=@phase_id
             """, connection, transaction))
         {
-            AddTimestamp(command, "started_at", ParseTimestamp(value.ObservationStartedAt, legacyTimeZoneId));
+            var zone = SiteZone(value.EventTimeZone, legacyTimeZoneId, value.ObservationStartedAt, value.ObservationEndedAt);
+            AddText(command, "zone", zone);
+            AddTimestamp(command, "started_at", legacyTimeZoneId is null
+                ? EventTime.Resolve(value.ObservationStartedAt, zone) : ParseTimestamp(value.ObservationStartedAt, zone));
             AddText(command, "started", EmptyToNull(value.ObservationStartedAt));
-            AddTimestamp(command, "ended_at", ParseTimestamp(value.ObservationEndedAt, legacyTimeZoneId));
+            AddTimestamp(command, "ended_at", legacyTimeZoneId is null
+                ? EventTime.Resolve(value.ObservationEndedAt, zone) : ParseTimestamp(value.ObservationEndedAt, zone));
             AddText(command, "ended", EmptyToNull(value.ObservationEndedAt));
             AddText(command, "deployment", EmptyToNull(value.Deployment));
             AddInt(command, "channels", value.CoveredChannels);
@@ -819,18 +890,19 @@ public sealed class PostgresNoteRepository(
 
     private static async Task InsertAuditAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, string userId, Guid incidentId,
-        string action, string outcome, int revision, CancellationToken cancellationToken, string? stage = null)
+        string action, string outcome, int revision, string? correlationId, CancellationToken cancellationToken, string? stage = null)
     {
         await using var command = Command("""
             INSERT INTO app.audit_events
-                (id, occurred_at, actor_user_id, action, outcome, entity_type, entity_id, changes, security_context)
-            VALUES (@id,now(),@actor_id,@action,@outcome,'incident',@entity_id,@changes,'{}'::jsonb)
+                (id, occurred_at, actor_user_id, action, outcome, entity_type, entity_id, correlation_id, changes, security_context)
+            VALUES (@id,now(),@actor_id,@action,@outcome,'incident',@entity_id,@correlation_id,@changes,'{}'::jsonb)
             """, connection, transaction);
         command.Parameters.AddWithValue("id", Guid.NewGuid());
         AddGuid(command, "actor_id", UserGuid(userId));
         command.Parameters.AddWithValue("action", action);
         command.Parameters.AddWithValue("outcome", outcome);
         command.Parameters.AddWithValue("entity_id", incidentId.ToString());
+        AddText(command, "correlation_id", correlationId is { Length: > 128 } ? correlationId[..128] : correlationId);
         command.Parameters.Add("changes", NpgsqlDbType.Jsonb).Value = JsonSerializer.Serialize(new { revision, stage }, Json);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
@@ -853,14 +925,15 @@ public sealed class PostgresNoteRepository(
         return reader.IsDBNull(ordinal) ? "" : Timestamp(reader, ordinal).ToString("O", System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    private static string? SiteZone(string? selected, string? legacyZone, params string?[] values) =>
+        EmptyToNull(selected) ?? (legacyZone is not null && values.Any(value =>
+            !string.IsNullOrWhiteSpace(value) && !EventTime.HasOffset(value.Trim())) ? legacyZone : null);
+
     private static DateTimeOffset? ParseTimestamp(string? value, string? legacyTimeZoneId)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
         var trimmed = value.Trim();
-        var separator = trimmed.IndexOf('T');
-        var hasOffset = trimmed.EndsWith("Z", StringComparison.OrdinalIgnoreCase)
-            || separator >= 0 && (trimmed.IndexOf('+', separator) >= 0 || trimmed.IndexOf('-', separator) >= 0);
-        if (hasOffset && DateTimeOffset.TryParse(trimmed, System.Globalization.CultureInfo.InvariantCulture,
+        if (EventTime.HasOffset(trimmed) && DateTimeOffset.TryParse(trimmed, System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.RoundtripKind, out var parsed)) return parsed.ToUniversalTime();
         if (string.IsNullOrWhiteSpace(legacyTimeZoneId)
             || !DateTime.TryParse(trimmed, System.Globalization.CultureInfo.InvariantCulture,
@@ -868,6 +941,6 @@ public sealed class PostgresNoteRepository(
         var zone = TimeZoneInfo.FindSystemTimeZoneById(legacyTimeZoneId);
         local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
         if (zone.IsInvalidTime(local) || zone.IsAmbiguousTime(local)) return null;
-        return new DateTimeOffset(local, zone.GetUtcOffset(local)).ToUniversalTime();
+        return EventTime.ToInstant(local, zone);
     }
 }

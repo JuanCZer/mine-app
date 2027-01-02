@@ -28,6 +28,11 @@ class PostgreSqlSchemaContractTests(unittest.TestCase):
         self.assertLess(self.sql.find("BEGIN;"), self.sql.find("-- 1. Identity"))
         self.assertGreater(self.sql.rfind("COMMIT;"), self.sql.find("-- 10. Import reconciliation report"))
 
+    def test_coordinates_require_both_values_or_neither(self):
+        for script in (self.sql, (ROOT / "docs/runbooks/incident-coordinate-pair.sql").read_text()):
+            self.assertRegex(script, r"latitude IS NOT NULL AND longitude IS NOT NULL")
+            self.assertRegex(script, r"latitude IS NULL AND longitude IS NULL")
+
     def test_sections_are_embedded_in_required_order(self) -> None:
         expected = [
             "-- 1. Identity",

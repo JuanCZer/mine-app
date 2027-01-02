@@ -38,14 +38,18 @@ describe('LoginPage', () => {
     await component.submit();
     fixture.detectChanges();
     const form = fixture.nativeElement.querySelector('form');
-    const english = fixture.nativeElement.querySelector('[data-language="en"]') as HTMLButtonElement;
+    const english = fixture.nativeElement.querySelector(
+      '[data-language="en"]',
+    ) as HTMLButtonElement;
     expect(english).toBeTruthy();
     english.click();
     fixture.detectChanges();
     expect(english.getAttribute('aria-pressed')).toBe('true');
     expect(fixture.nativeElement.querySelector('form')).toBe(form);
     expect(fixture.nativeElement.querySelector('h2').textContent).toContain('Sign in');
-    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain('Incorrect username or password');
+    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain(
+      'Incorrect username or password',
+    );
     expect(component.form.getRawValue()).toEqual({ username: 'ana', password: 'secreto' });
     expect(component.form.dirty).toBe(true);
     expect(auth.login).toHaveBeenCalledTimes(1);

@@ -42,3 +42,28 @@ test('El contexto Docker excluye credenciales, llaves y datos heredados', async 
     assert.ok(patterns.has(pattern), `Falta exclusión ${pattern}`);
   }
 });
+
+test('todas las bases se identifican por digest y la API restaura el grafo revisado', async () => {
+  const docker = await read('Dockerfile');
+  const stages = docker.split('\n').filter((line) => line.startsWith('FROM '));
+  assert.equal(stages.length, 3);
+  for (const line of stages) assert.match(line, /@sha256:[0-9a-f]{64} AS /);
+  assert.match(docker, /COPY server\/MineApp.Api.csproj server\/packages.lock.json server\//);
+  assert.match(docker, /dotnet restore server\/MineApp.Api.csproj --locked-mode/);
+  const lock = JSON.parse(await read('server/packages.lock.json'));
+  assert.ok(lock.dependencies['net10.0'].Npgsql.contentHash);
+});
+
+test('la API exige como mínimo el parche probado de .NET y ASP.NET de la imagen', async () => {
+  const tag = (await read('Dockerfile')).match(/dotnet\/aspnet:(10\.0\.\d+)@sha256:/)?.[1];
+  assert.ok(tag && Number(tag.split('.')[2]) >= 16);
+  const project = await read('server/MineApp.Api.csproj');
+  assert.equal(project.match(/<RuntimeFrameworkVersion>([^<]+)</)?.[1], tag);
+});
+
+test('la compilación registra el grafo instalado, Node y npm junto con el SDK comprobado', async () => {
+  const dockerfile = await read('Dockerfile');
+  assert.match(dockerfile, /npm ls --all --json/);
+  assert.match(dockerfile, /COPY --from=frontend-build .+frontend\.sha256/);
+  assert.match(dockerfile, /test "\$\(dotnet --version\)" = 10\.0\.405/);
+});

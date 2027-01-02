@@ -1,16 +1,25 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  HostListener,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { distinctUntilChanged, firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { NoteWorkflowPanel } from '../../components/notes/note-workflow';
 import {
   CoordinatePreview,
   PreviewCoordinates,
 } from '../../components/coordinate-preview/coordinate-preview';
 import { Note } from '../../core/models/note.model';
-import { emptyNoteWorkflow, noteProgress } from '../../core/models/note-workflow.model';
+import { emptyNoteWorkflow } from '../../core/models/note-workflow.model';
 import { NotesService } from '../../core/services/notes.service';
 
 @Component({
@@ -24,10 +33,12 @@ export class NotesPage implements OnInit {
   get dictionary() {
     return this.i18n.dictionary();
   }
-  readonly notes = signal<Note[]>([]);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly cancelLoad = new Subject<void>();
+  private loadSerial = 0;
   readonly selected = signal<Note | null>(null);
-  readonly search = signal('');
   readonly loading = signal(true);
+  readonly loadFailed = signal(false);
   readonly saving = signal(false);
   readonly workflowBusy = signal(false);
   readonly baseDirty = signal(false);
@@ -37,7 +48,6 @@ export class NotesPage implements OnInit {
   readonly previewCoordinates = signal<PreviewCoordinates | null>(null);
   readonly message = this.i18n.message();
   readonly error = this.i18n.message();
-  readonly noteProgress = (note: Note) => noteProgress(note, this.dictionary.workflow);
   readonly busy = computed(() => this.saving() || this.workflowBusy() || this.loading());
   readonly baseLocked = computed(
     () => !!this.selected()?.workflow?.phases.some((phase) => phase.validatedAt),
@@ -57,14 +67,6 @@ export class NotesPage implements OnInit {
       workflow: emptyNoteWorkflow(),
       revision: 0,
     };
-  });
-  readonly filtered = computed(() => {
-    const term = this.search().trim().toLocaleLowerCase(this.i18n.locale());
-    return term
-      ? this.notes().filter((n) =>
-          `${n.title} ${n.content} ${n.state}`.toLocaleLowerCase(this.i18n.locale()).includes(term),
-        )
-      : this.notes();
   });
   readonly form = new FormGroup({
     title: new FormControl('', {
@@ -106,7 +108,23 @@ export class NotesPage implements OnInit {
     });
   }
   ngOnInit() {
-    void this.load();
+    this.route.queryParamMap
+      .pipe(
+        distinctUntilChanged(
+          (a, b) => a.get('note') === b.get('note') && a.get('new') === b.get('new'),
+        ),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((query) => {
+        const id = query.get('note');
+        if (
+          !this.loading() &&
+          !this.loadFailed() &&
+          (id ? id === this.selected()?.id : query.get('new') === '1' && !this.selected())
+        )
+          return;
+        void this.load(query);
+      });
   }
   updateCoordinatePreview() {
     // The existing API calls its latitude field "altitude"; preserve that contract.
@@ -124,40 +142,58 @@ export class NotesPage implements OnInit {
     if (valid && previous?.latitude === latitude && previous.longitude === longitude) return;
     this.previewCoordinates.set(valid ? { latitude, longitude } : null);
   }
-  async load() {
-    if (!this.canLeave()) return;
+  async load(query = this.route.snapshot.queryParamMap) {
+    if (!this.canLeave()) {
+      this.syncLocation(this.selected()?.id ?? null);
+      return;
+    }
+    const serial = ++this.loadSerial;
+    const stale = () => this.destroyRef.destroyed || this.loadSerial !== serial;
+    this.cancelLoad.next();
+    this.baseDirty.set(false);
+    this.phaseDirty.set(false);
+    this.selected.set(null);
     this.loading.set(true);
+    this.loadFailed.set(false);
     this.error.set('');
     this.message.set('');
+    const id = query.get('note');
     try {
-      const notes = await firstValueFrom(this.notesService.list());
-      this.notes.set(notes);
-      this.resetToken.update((value) => value + 1);
-      const id = this.selected()?.id ?? this.route.snapshot.queryParamMap.get('note');
-      const selected = id ? notes.find((note) => note.id === id) : notes[0];
-      if (selected) this.selectNote(selected);
-      else {
+      if (!id && query.get('new') === '1') {
         this.resetNote();
-        if (id) this.error.set({ key: 'workflow.notes.notFound' });
+        return;
       }
+      const request = id ? this.notesService.get(id) : this.notesService.latest();
+      const note = await firstValueFrom(
+        request.pipe(takeUntil(this.cancelLoad), takeUntilDestroyed(this.destroyRef)),
+      );
+      if (stale()) return;
+      if (!note) {
+        this.resetNote();
+        return;
+      }
+      this.resetToken.update((value) => value + 1);
+      this.phaseDirty.set(false);
+      this.selectNote(note);
     } catch (error) {
-      this.error.set(this.i18n.errorRef(error));
+      if (stale()) return;
+      this.loadFailed.set(true);
+      if (error instanceof HttpErrorResponse && error.status === 404 && id)
+        this.error.set({ key: 'workflow.notes.notFound' });
+      else if (error instanceof HttpErrorResponse && error.status === 401)
+        this.error.set({ key: 'api.errors.authentication_required' });
+      else this.error.set(this.i18n.errorRef(error));
     } finally {
-      this.loading.set(false);
+      if (!stale()) this.loading.set(false);
     }
   }
   newNote() {
     if (this.busy() || !this.canLeave()) return;
     this.resetNote();
   }
-  edit(note: Note) {
-    if (this.busy() || note.id === this.selected()?.id || !this.canLeave()) return;
-    this.resetToken.update((value) => value + 1);
-    this.selectNote(note);
-    this.message.set('');
-    this.error.set('');
-  }
   private resetNote() {
+    this.loadFailed.set(false);
+    this.error.set('');
     this.resetToken.update((value) => value + 1);
     this.selected.set(null);
     this.form.enable({ emitEvent: false });
@@ -170,33 +206,36 @@ export class NotesPage implements OnInit {
     this.draftVersion.update((value) => value + 1);
     this.phaseDirty.set(false);
     this.message.set('');
-    void this.router.navigate([], {
-      relativeTo: this.route,
-      queryParams: { note: null },
-      queryParamsHandling: 'merge',
-      replaceUrl: true,
-    });
+    this.syncLocation(null);
   }
-  private selectNote(note: Note) {
+  private selectNote(note: Note, preserveDraft = false) {
     this.selected.set(note);
-    this.form.reset(
-      {
-        title: note.title,
-        content: note.content,
-        state: note.state ?? '',
-        altitude: note.altitude,
-        longitude: note.longitude,
-      },
-      { emitEvent: false },
-    );
+    if (!preserveDraft) {
+      this.form.reset(
+        {
+          title: note.title,
+          content: note.content,
+          state: note.state ?? '',
+          altitude: note.altitude,
+          longitude: note.longitude,
+        },
+        { emitEvent: false },
+      );
+      this.updateCoordinatePreview();
+      this.baseDirty.set(false);
+      this.draftVersion.update((value) => value + 1);
+    }
     if (this.baseLocked()) this.form.disable({ emitEvent: false });
     else this.form.enable({ emitEvent: false });
-    this.updateCoordinatePreview();
-    this.baseDirty.set(false);
-    this.draftVersion.update((value) => value + 1);
+    this.syncLocation(note.id);
+  }
+  private syncLocation(id: string | null) {
+    const query = this.route.snapshot.queryParamMap;
+    const create = id ? null : '1';
+    if (query.get('note') === id && query.get('new') === create) return;
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: { note: note.id },
+      queryParams: { note: id, new: create },
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
@@ -211,13 +250,21 @@ export class NotesPage implements OnInit {
     this.error.set('');
     try {
       const current = this.selected();
+      const version = this.draftVersion();
+      const context = this.resetToken();
       const input = { ...this.form.getRawValue(), expectedRevision: current?.revision ?? 0 };
       const saved = current
         ? await firstValueFrom(this.notesService.update(current.id, input))
         : await firstValueFrom(this.notesService.create(input));
-      this.updated(saved);
+      if (context !== this.resetToken() || current?.id !== this.selected()?.id) return;
+      const newerDraft = version !== this.draftVersion();
+      this.updated(saved, newerDraft);
       this.message.set(
-        current ? { key: 'workflow.notes.updated' } : { key: 'workflow.notes.created' },
+        newerDraft
+          ? { key: 'workflow.notes.newerDraft' }
+          : current
+            ? { key: 'workflow.notes.updated' }
+            : { key: 'workflow.notes.created' },
       );
     } catch (error) {
       this.error.set(this.i18n.errorRef(error));
@@ -225,27 +272,8 @@ export class NotesPage implements OnInit {
       this.saving.set(false);
     }
   }
-  updated(note: Note) {
-    this.notes.update((items) => [note, ...items.filter((item) => item.id !== note.id)]);
-    this.selectNote(note);
-  }
-  async remove(note: Note) {
-    if (
-      this.busy() ||
-      !confirm(this.i18n.text('workflow.notes.confirmRemove', { name: note.title }))
-    )
-      return;
-    this.saving.set(true);
-    this.error.set('');
-    try {
-      await firstValueFrom(this.notesService.delete(note.id, note.revision ?? 0));
-      this.notes.update((items) => items.filter((item) => item.id !== note.id));
-      if (this.selected()?.id === note.id) this.resetNote();
-    } catch (error) {
-      this.error.set(this.i18n.errorRef(error));
-    } finally {
-      this.saving.set(false);
-    }
+  updated(note: Note, preserveDraft = this.baseDirty()) {
+    this.selectNote(note, preserveDraft);
   }
   canLeave() {
     if (this.saving() || this.workflowBusy()) return false;

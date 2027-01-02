@@ -20,6 +20,42 @@ internal static class AuthenticationSecurityScenarios
 
         switch (scenario)
         {
+            case "identity-policy":
+                var bootstrap = new ServiceCollection().AddLogging();
+                bootstrap.AddIdentityPolicy();
+                using (var isolated = bootstrap.BuildServiceProvider())
+                {
+                    foreach (var servicesUnderTest in new[] { isolated, provider })
+                    {
+                        var options = servicesUnderTest.GetRequiredService<IOptions<IdentityOptions>>().Value;
+                        var hash = servicesUnderTest.GetRequiredService<IOptions<PasswordHasherOptions>>().Value;
+                        Check(options.Stores.SchemaVersion == IdentitySchemaVersions.Version1
+                            && options.Stores.MaxLengthForKeys == 128 && options.Password.RequiredLength == 15
+                            && !options.Password.RequireDigit && !options.Password.RequireLowercase
+                            && !options.Password.RequireUppercase && !options.Password.RequireNonAlphanumeric
+                            && options.Lockout.AllowedForNewUsers && options.Lockout.MaxFailedAccessAttempts == 5
+                            && options.Lockout.DefaultLockoutTimeSpan == TimeSpan.FromMinutes(15)
+                            && hash.IterationCount == 210_000 && hash.CompatibilityMode == PasswordHasherCompatibilityMode.IdentityV3,
+                            "bootstrap and runtime must preserve store, lockout and password policies");
+                    }
+                    Check(isolated.GetService<IIdentityAdministrationStore>() is null
+                        && isolated.GetService<IAuthenticationAuditStore>() is null, "no runtime audit or administration services in bootstrap");
+                }
+                break;
+            case "cancel-read":
+                await using (var cancelled = provider.CreateAsyncScope())
+                {
+                    var service = cancelled.ServiceProvider.GetRequiredService<AuthenticationService>();
+                    try
+                    {
+                        await service.AuthenticateAttemptAsync("Unresolved", "long random synthetic phrase", new CancellationToken(true));
+                        throw new InvalidOperationException("Expected cancellation before password verification");
+                    }
+                    catch (OperationCanceledException) { }
+                    var database = cancelled.ServiceProvider.GetRequiredService<ApplicationIdentityDbContext>();
+                    Check(!await database.Users.AnyAsync(), "cancelled login must not insert an account");
+                }
+                break;
             case "credential-cost":
                 await VerifyCredentialCostAsync(provider);
                 break;

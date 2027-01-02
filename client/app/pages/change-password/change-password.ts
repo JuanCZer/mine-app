@@ -1,7 +1,13 @@
 import { I18nService, Message } from '../../core/i18n/i18n.service';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
-import { FormControl, FormGroup, ReactiveFormsModule, ValidatorFn, Validators } from '@angular/forms';
+import {
+  FormControl,
+  FormGroup,
+  ReactiveFormsModule,
+  ValidatorFn,
+  Validators,
+} from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 
@@ -20,7 +26,9 @@ const passwordLength: ValidatorFn = (control) => {
 })
 export class ChangePasswordPage {
   readonly i18n = inject(I18nService);
-  get dictionary() { return this.i18n.dictionary(); }
+  get dictionary() {
+    return this.i18n.dictionary();
+  }
   readonly loading = signal(false);
   readonly error = this.i18n.message();
 
@@ -44,14 +52,20 @@ export class ChangePasswordPage {
     private readonly router: Router,
   ) {}
 
+  cancel(): void {
+    void this.router.navigate(['/login']);
+  }
+
   async submit(): Promise<void> {
     if (this.loading()) return;
 
     if (this.form.invalid) {
       this.form.markAllAsTouched();
-      this.error.set(this.form.controls.newPassword.hasError('passwordLength')
-        ? { key: 'account.passwordLength' }
-        : { key: 'account.passwordRequired' });
+      this.error.set(
+        this.form.controls.newPassword.hasError('passwordLength')
+          ? { key: 'account.passwordLength' }
+          : { key: 'account.passwordRequired' },
+      );
       return;
     }
 
@@ -81,7 +95,8 @@ export class ChangePasswordPage {
     }
 
     const body = error.error && typeof error.error === 'object' ? error.error : {};
-    const code = typeof (body as { code?: string }).code === 'string' ? (body as { code: string }).code : '';
+    const code =
+      typeof (body as { code?: string }).code === 'string' ? (body as { code: string }).code : '';
 
     switch (code) {
       case 'current_password_invalid':

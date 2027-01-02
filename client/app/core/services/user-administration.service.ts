@@ -38,9 +38,16 @@ export class UserAdministrationService {
     });
   }
 
-  resetPassword(id: string, expectedManagementVersion: string, key: string): Observable<{ temporaryPassword: string }> {
-    return this.http.post<{ temporaryPassword: string }>(`/api/admin/users/${encodeURIComponent(id)}/password-reset`,
-      { expectedManagementVersion }, { headers: { 'Idempotency-Key': key } });
+  resetPassword(
+    id: string,
+    expectedManagementVersion: string,
+    key: string,
+  ): Observable<{ temporaryPassword: string }> {
+    return this.http.post<{ temporaryPassword: string }>(
+      `/api/admin/users/${encodeURIComponent(id)}/password-reset`,
+      { expectedManagementVersion },
+      { headers: { 'Idempotency-Key': key } },
+    );
   }
 
   changeRole(id: string, cmd: ChangeRoleCommand): Observable<AdminUserSummary> {

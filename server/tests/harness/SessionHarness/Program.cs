@@ -30,8 +30,9 @@ using NpgsqlTypes;
 Environment.SetEnvironmentVariable("ASPNETCORE_TEST_CONTENTROOT_MINEAPP_API", Path.GetFullPath("server"));
 var scenario = args[0];
 var realPasswordChange = scenario == "change-password-real-postgres";
-Environment.SetEnvironmentVariable("ASPNETCORE_FORWARDEDHEADERS_ENABLED", scenario=="forwarded-untrusted"?"true":null);
-var environment = scenario switch {
+Environment.SetEnvironmentVariable("ASPNETCORE_FORWARDEDHEADERS_ENABLED", scenario == "forwarded-untrusted" ? "true" : null);
+var environment = scenario switch
+{
     "secure" or "headers-production-https" or "headers-production-http" or "forwarded-untrusted" or "forwarded-trusted" => "Production",
     "development" or "headers-development-https" => "Development",
     _ => "Testing"
@@ -55,7 +56,7 @@ void Check(bool value, string message) { if (!value) throw new Exception("ASSERT
 using var factory = new SessionFactory(directory, environment, scenario);
 using var key = RSA.Create(2048);
 var certificateRequest = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-using var certificate = certificateRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1),DateTimeOffset.UtcNow.AddDays(1));
+using var certificate = certificateRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
 if (scenario is "secure" or "headers-production-https" or "headers-development-https" or "headers-testing-https")
     factory.UseKestrel(options => options.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(certificate)));
 else factory.UseKestrel(0);
@@ -77,9 +78,14 @@ if (realPasswordChange)
     {
         var user = new ApplicationUser
         {
-            Id = realActorIds[index], UserName = realActorNames[index], NormalizedUserName = realActorNames[index].ToUpperInvariant(),
-            DisplayName = "Task 13 disposable actor", IsActive = true, MustChangePassword = true,
-            SecurityStamp = "task13-security-" + index, ConcurrencyStamp = "task13-concurrency-" + index,
+            Id = realActorIds[index],
+            UserName = realActorNames[index],
+            NormalizedUserName = realActorNames[index].ToUpperInvariant(),
+            DisplayName = "Task 13 disposable actor",
+            IsActive = true,
+            MustChangePassword = true,
+            SecurityStamp = "task13-security-" + index,
+            ConcurrencyStamp = "task13-concurrency-" + index,
             ManagementVersion = 10
         };
         var hash = hasher.HashPassword(user, password);
@@ -122,12 +128,12 @@ else using (var scope = factory.Services.CreateScope())
     await db.Database.EnsureCreatedAsync();
     var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
     var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
-    foreach (var role in new[] {"operador", "validador", "administrador"})
+    foreach (var role in new[] { "operador", "validador", "administrador" })
     {
-        await roles.CreateAsync(new IdentityRole<Guid>(role) {Id = Guid.NewGuid()});
-        foreach (var suffix in new[] {"", "2"})
+        await roles.CreateAsync(new IdentityRole<Guid>(role) { Id = Guid.NewGuid() });
+        foreach (var suffix in new[] { "", "2" })
         {
-            var user = new ApplicationUser {UserName = role + suffix, DisplayName = "Display " + role};
+            var user = new ApplicationUser { UserName = role + suffix, DisplayName = "Display " + role };
             if (scenario is "mandatory-password-routes" or "mandatory-password-audit-before-response" or "rejection-audit-exactly-once" or "change-password-success-state"
                 && role == "operador" && suffix == "")
             {
@@ -140,9 +146,9 @@ else using (var scope = factory.Services.CreateScope())
             hashes.Add(user.PasswordHash!);
         }
     }
-    var inactive = new ApplicationUser {UserName="inactive", IsActive=false};
+    var inactive = new ApplicationUser { UserName = "inactive", IsActive = false };
     await users.CreateAsync(inactive, password);
-    var locked = new ApplicationUser {UserName="locked", LockoutEnabled=true, LockoutEnd=DateTimeOffset.UtcNow.AddHours(1)};
+    var locked = new ApplicationUser { UserName = "locked", LockoutEnabled = true, LockoutEnd = DateTimeOffset.UtcNow.AddHours(1) };
     await users.CreateAsync(locked, password);
 }
 factory.PasswordHasher.Reset();
@@ -154,20 +160,20 @@ async Task<HttpResponseMessage> Csrf(Browser browser)
     Check(response.StatusCode == HttpStatusCode.NoContent, "CSRF bootstrap must return 204, got " + (int)response.StatusCode);
     return response;
 }
-async Task<HttpResponseMessage> Login(Browser browser, string username="validador", string? secret=null)
+async Task<HttpResponseMessage> Login(Browser browser, string username = "validador", string? secret = null)
 {
     await Csrf(browser);
-    return await browser.Send("POST", "/api/auth/login", new {username, password=secret ?? password});
+    return await browser.Send("POST", "/api/auth/login", new { username, password = secret ?? password });
 }
-async Task ChangeUser(string name, Func<ApplicationUser,Task> change)
+async Task ChangeUser(string name, Func<ApplicationUser, Task> change)
 {
     using var scope = factory.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<ApplicationIdentityDbContext>();
-    var user = await db.Users.SingleAsync(x=>x.UserName==name);
+    var user = await db.Users.SingleAsync(x => x.UserName == name);
     await change(user);
     await db.SaveChangesAsync();
 }
-var noteInput = new {title="Owned note", content="Indication", state="Area", altitude=19.0, longitude=-99.0, expectedRevision=0};
+var noteInput = new { title = "Owned note", content = "Indication", state = "Area", altitude = 19.0, longitude = -99.0, expectedRevision = 0 };
 async Task<JsonElement> Error(HttpResponseMessage response, HttpStatusCode status, string code)
 {
     Check(response.StatusCode == status, $"{code}: expected {(int)status}, got {(int)response.StatusCode}");
@@ -273,7 +279,9 @@ switch (scenario)
         factory.PasswordHasher.Reset(); factory.Order.Clear();
         var wrongCurrentResponse = await browser.Send("POST", "/api/auth/change-password", new
         {
-            currentPassword = password + "wrong", newPassword = "a different valid password", confirmation = "a different valid password"
+            currentPassword = password + "wrong",
+            newPassword = "a different valid password",
+            confirmation = "a different valid password"
         });
         await Error(wrongCurrentResponse, HttpStatusCode.BadRequest, "current_password_invalid");
         Check(!wrongCurrentResponse.Headers.TryGetValues("Set-Cookie", out var rejectedCookies)
@@ -282,34 +290,46 @@ switch (scenario)
             "rejection neither renews nor deletes session cookies");
         await Error(await browser.Send("POST", "/api/auth/change-password", new
         {
-            currentPassword = password, newPassword = "a different valid password", confirmation = "does not match new password"
+            currentPassword = password,
+            newPassword = "a different valid password",
+            confirmation = "does not match new password"
         }), HttpStatusCode.BadRequest, "validation_failed");
         await Error(await browser.Send("POST", "/api/auth/change-password", new
         {
-            currentPassword = password, newPassword = password, confirmation = password
+            currentPassword = password,
+            newPassword = password,
+            confirmation = password
         }), HttpStatusCode.BadRequest, "password_reuse");
         factory.RateLimiter.DenyNext = true;
         var passwordLimitedResponse = await browser.Send("POST", "/api/auth/change-password", new
         {
-            currentPassword = password, newPassword = "a different valid password", confirmation = "a different valid password"
+            currentPassword = password,
+            newPassword = "a different valid password",
+            confirmation = "a different valid password"
         });
         await Error(passwordLimitedResponse, HttpStatusCode.TooManyRequests, "rate_limited");
         Check(passwordLimitedResponse.Headers.RetryAfter is not null, "rate limit exposes stable Retry-After");
         factory.RateLimiter.FailNext = true;
         await Error(await browser.Send("POST", "/api/auth/change-password", new
         {
-            currentPassword = password, newPassword = "a different valid password", confirmation = "a different valid password"
+            currentPassword = password,
+            newPassword = "a different valid password",
+            confirmation = "a different valid password"
         }), HttpStatusCode.ServiceUnavailable, "service_unavailable");
         factory.PasswordChangeStore.ForcedOutcome = ChangePasswordOutcome.CredentialStateChanged;
         await Error(await browser.Send("POST", "/api/auth/change-password", new
         {
-            currentPassword = password, newPassword = "a different valid password", confirmation = "a different valid password"
+            currentPassword = password,
+            newPassword = "a different valid password",
+            confirmation = "a different valid password"
         }), HttpStatusCode.Conflict, "credential_state_changed");
         factory.PasswordChangeStore.ForcedOutcome = null;
         factory.PasswordChangeStore.Fail = true;
         await Error(await browser.Send("POST", "/api/auth/change-password", new
         {
-            currentPassword = password, newPassword = "a different valid password", confirmation = "a different valid password"
+            currentPassword = password,
+            newPassword = "a different valid password",
+            confirmation = "a different valid password"
         }), HttpStatusCode.ServiceUnavailable, "service_unavailable");
         factory.PasswordChangeStore.Fail = false;
         Check(factory.RateLimiter.ConsumeCalls == 6 && factory.PasswordChangeStore.Calls == 4,
@@ -431,22 +451,23 @@ switch (scenario)
     case "headers-development-https":
     case "headers-testing-https":
         var hardened = await browser.Send("GET", "/api/health");
-        Check(hardened.Headers.GetValues("X-Content-Type-Options").Single()=="nosniff","nosniff header");
-        Check(hardened.Headers.GetValues("X-Frame-Options").Single()=="DENY","frame denial fallback");
-        Check(hardened.Headers.GetValues("Content-Security-Policy").Single().Contains("frame-ancestors 'none'"),"enforced frame-ancestors");
-        Check(hardened.Headers.GetValues("Referrer-Policy").Single()=="strict-origin-when-cross-origin","referrer policy");
-        Check(hardened.Headers.GetValues("Permissions-Policy").Single().Contains("camera=()"),"permissions policy");
-        Check(!hardened.Headers.Contains("Content-Security-Policy-Report-Only"),"report-only CSP stays opt-in until a reporting destination is configured");
-        var shouldHaveHsts=scenario=="headers-production-https";
-        Check(hardened.Headers.Contains("Strict-Transport-Security")==shouldHaveHsts,"HSTS only on Production HTTPS");
+        Check(hardened.Headers.GetValues("X-Content-Type-Options").Single() == "nosniff", "nosniff header");
+        Check(hardened.Headers.GetValues("X-Frame-Options").Single() == "DENY", "frame denial fallback");
+        Check(hardened.Headers.GetValues("Content-Security-Policy").Single().Contains("frame-ancestors 'none'"), "enforced frame-ancestors");
+        Check(hardened.Headers.GetValues("Referrer-Policy").Single() == "strict-origin-when-cross-origin", "referrer policy");
+        Check(hardened.Headers.GetValues("Permissions-Policy").Single().Contains("camera=()"), "permissions policy");
+        Check(!hardened.Headers.Contains("Content-Security-Policy-Report-Only"), "report-only CSP stays opt-in until a reporting destination is configured");
+        var shouldHaveHsts = scenario == "headers-production-https";
+        Check(hardened.Headers.Contains("Strict-Transport-Security") == shouldHaveHsts, "HSTS only on Production HTTPS");
         break;
     case "forwarded-untrusted":
     case "forwarded-trusted":
-        using(var forwarded=new HttpRequestMessage(HttpMethod.Get,"/api/health")) {
-            forwarded.Headers.Add("X-Forwarded-Proto","https");
-            forwarded.Headers.Add("X-Forwarded-For","203.0.113.10");
-            var forwardedResponse=await browser.Client.SendAsync(forwarded);
-            Check(forwardedResponse.Headers.Contains("Strict-Transport-Security")==(scenario=="forwarded-trusted"),"forwarded proto accepted only from configured proxy");
+        using (var forwarded = new HttpRequestMessage(HttpMethod.Get, "/api/health"))
+        {
+            forwarded.Headers.Add("X-Forwarded-Proto", "https");
+            forwarded.Headers.Add("X-Forwarded-For", "203.0.113.10");
+            var forwardedResponse = await browser.Client.SendAsync(forwarded);
+            Check(forwardedResponse.Headers.Contains("Strict-Transport-Security") == (scenario == "forwarded-trusted"), "forwarded proto accepted only from configured proxy");
         }
         break;
     case "claims":
@@ -455,9 +476,10 @@ switch (scenario)
             new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString())])),
             new ClaimsPrincipal(new ClaimsIdentity([], "synthetic")),
             new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "not-uuid")], "synthetic")),
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, Guid.Empty.ToString())], "synthetic"))}) {
-            try {CurrentUser.GetRequiredId(principal); throw new Exception("ASSERT: invalid principal accepted");}
-            catch(UnauthorizedAccessException) {}
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, Guid.Empty.ToString())], "synthetic"))})
+        {
+            try { CurrentUser.GetRequiredId(principal); throw new Exception("ASSERT: invalid principal accepted"); }
+            catch (UnauthorizedAccessException) { }
         }
         break;
     case "secure":
@@ -465,38 +487,42 @@ switch (scenario)
         var secureCsrf = await Csrf(browser);
         var secureLogin = await Login(browser);
         Check(secureLogin.StatusCode == HttpStatusCode.OK, "login by environment");
-        foreach(var cookie in secureCsrf.Headers.GetValues("Set-Cookie").Concat(secureLogin.Headers.GetValues("Set-Cookie")))
-            Check(cookie.Contains("; secure", StringComparison.OrdinalIgnoreCase) == (scenario=="secure"), "environment cookie Secure attribute");
-        using(var malformed = new HttpRequestMessage(HttpMethod.Post,"/api/auth/login")) {
-            malformed.Content = new StringContent("{",System.Text.Encoding.UTF8,"application/json");
-            malformed.Headers.Add("X-XSRF-TOKEN",browser.Token);
-            Check((await browser.Client.SendAsync(malformed)).StatusCode==HttpStatusCode.BadRequest,"malformed JSON stays 400 by environment");
+        foreach (var cookie in secureCsrf.Headers.GetValues("Set-Cookie").Concat(secureLogin.Headers.GetValues("Set-Cookie")))
+            Check(cookie.Contains("; secure", StringComparison.OrdinalIgnoreCase) == (scenario == "secure"), "environment cookie Secure attribute");
+        using (var malformed = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login"))
+        {
+            malformed.Content = new StringContent("{", System.Text.Encoding.UTF8, "application/json");
+            malformed.Headers.Add("X-XSRF-TOKEN", browser.Token);
+            Check((await browser.Client.SendAsync(malformed)).StatusCode == HttpStatusCode.BadRequest, "malformed JSON stays 400 by environment");
         }
-        using(var forged = NewBrowser()) {
-            forged.Client.DefaultRequestHeaders.Add("X-Test-User",Guid.NewGuid().ToString());
-            forged.Client.DefaultRequestHeaders.Add("X-Test-Roles","administrador");
-            Check((await forged.Send("GET","/api/catalogs")).StatusCode==HttpStatusCode.Unauthorized,"test headers impossible outside Testing even when enabled");
+        using (var forged = NewBrowser())
+        {
+            forged.Client.DefaultRequestHeaders.Add("X-Test-User", Guid.NewGuid().ToString());
+            forged.Client.DefaultRequestHeaders.Add("X-Test-Roles", "administrador");
+            Check((await forged.Send("GET", "/api/catalogs")).StatusCode == HttpStatusCode.Unauthorized, "test headers impossible outside Testing even when enabled");
         }
         break;
     case "restart":
-        Check((await Login(browser)).StatusCode==HttpStatusCode.OK,"login before restart");
-        using(var second = new SessionFactory(directory)) {
+        Check((await Login(browser)).StatusCode == HttpStatusCode.OK, "login before restart");
+        using (var second = new SessionFactory(directory))
+        {
             second.UseKestrel(0);
             using var boot = second.CreateClient();
             using var after = new Browser(boot.BaseAddress!);
             after.CopyFrom(browser);
-            Check((await after.Send("GET","/api/auth/me")).StatusCode==HttpStatusCode.OK,"cookie survives recreated host and persisted identity/key ring");
+            Check((await after.Send("GET", "/api/auth/me")).StatusCode == HttpStatusCode.OK, "cookie survives recreated host and persisted identity/key ring");
         }
         break;
     case "role-change":
-        Check((await Login(browser)).StatusCode==HttpStatusCode.OK,"role login");
-        using(var scope=factory.Services.CreateScope()) {
-            var users=scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-            var demotedUser=await users.FindByNameAsync("validador");
-            Check((await users.RemoveFromRoleAsync(demotedUser!,"validador")).Succeeded,"remove role");
+        Check((await Login(browser)).StatusCode == HttpStatusCode.OK, "role login");
+        using (var scope = factory.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var demotedUser = await users.FindByNameAsync("validador");
+            Check((await users.RemoveFromRoleAsync(demotedUser!, "validador")).Succeeded, "remove role");
         }
-        await Error(await browser.Send("GET","/api/auth/me"), HttpStatusCode.Unauthorized, "authentication_required");
-        await Error(await browser.Send("POST","/api/notes/missing/phases/indications/validate",new{expectedRevision=0}), HttpStatusCode.Unauthorized, "authentication_required");
+        await Error(await browser.Send("GET", "/api/auth/me"), HttpStatusCode.Unauthorized, "authentication_required");
+        await Error(await browser.Send("POST", "/api/notes/missing/phases/indications/validate", new { expectedRevision = 0 }), HttpStatusCode.Unauthorized, "authentication_required");
         break;
     case "profile-contract":
     {
@@ -544,7 +570,7 @@ switch (scenario)
         break;
     }
     case "anonymous":
-        foreach (var (method,path,body) in new (string,string,object?)[] {
+        foreach (var (method, path, body) in new (string, string, object?)[] {
             ("GET","/api/auth/me",null),("GET","/api/catalogs",null),("GET","/api/notes",null),
             ("POST","/api/notes",noteInput),("PUT","/api/notes/other",noteInput),
             ("DELETE","/api/notes/other?expectedRevision=0",null),
@@ -553,31 +579,31 @@ switch (scenario)
             ("POST","/api/auth/logout",null),
             ("POST","/api/auth/change-password",new {currentPassword="x",newPassword="123456789012345",confirmation="123456789012345"})})
         {
-            using var response = await browser.Send(method,path,body);
+            using var response = await browser.Send(method, path, body);
             Check(response.StatusCode == HttpStatusCode.Unauthorized, $"anonymous {path}: expected 401 got {(int)response.StatusCode}");
             Check(response.Headers.Location is null, "no redirect");
         }
         browser.Client.DefaultRequestHeaders.Authorization = new("Bearer", "transient-browser-identity");
-        browser.Client.DefaultRequestHeaders.Add("X-Test-User",Guid.NewGuid().ToString());
-        Check((await browser.Send("GET","/api/catalogs")).StatusCode == HttpStatusCode.Unauthorized,"headers disabled unless explicitly enabled in Testing");
+        browser.Client.DefaultRequestHeaders.Add("X-Test-User", Guid.NewGuid().ToString());
+        Check((await browser.Send("GET", "/api/catalogs")).StatusCode == HttpStatusCode.Unauthorized, "headers disabled unless explicitly enabled in Testing");
         break;
     case "login":
         var login = await Login(browser);
-        Check(login.StatusCode == HttpStatusCode.OK,"valid login");
+        Check(login.StatusCode == HttpStatusCode.OK, "valid login");
         var text = await login.Content.ReadAsStringAsync();
         var json = JsonDocument.Parse(text).RootElement;
-        Check(json.EnumerateObject().Select(p=>p.Name).SequenceEqual(new[]{"user"}),"no token or secret in login");
+        Check(json.EnumerateObject().Select(p => p.Name).SequenceEqual(new[] { "user" }), "no token or secret in login");
         var user = json.GetProperty("user");
-        Check(user.EnumerateObject().Select(p=>p.Name).Order().SequenceEqual(new[]{"createdAt","displayName","id","mustChangePassword","permissions","role","username"}),"public fields only");
+        Check(user.EnumerateObject().Select(p => p.Name).Order().SequenceEqual(new[] { "createdAt", "displayName", "id", "mustChangePassword", "permissions", "role", "username" }), "public fields only");
         Check(!user.GetProperty("mustChangePassword").GetBoolean(), "ordinary user has no mandatory password change");
-        Check(Guid.TryParse(user.GetProperty("id").GetString(),out _),"UUID public id");
+        Check(Guid.TryParse(user.GetProperty("id").GetString(), out _), "UUID public id");
         Check(user.GetProperty("role").GetString() == "validador", "canonical role is public");
         Check(DateTimeOffset.TryParse(user.GetProperty("createdAt").GetString(), out var createdAt) && createdAt > DateTimeOffset.UnixEpoch, "createdAt is a real server timestamp");
-        Check(user.GetProperty("permissions").EnumerateArray().Select(x=>x.GetString()).Order().SequenceEqual(new[]{"incidents:read","incidents:write","phases:validate"}),"validator permissions");
-        var me = await browser.Send("GET","/api/auth/me");
-        Check(me.StatusCode == HttpStatusCode.OK,"authenticated me");
-        Check(JsonDocument.Parse(await me.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()==user.GetProperty("id").GetString(),"same me");
-        Check(!text.Contains(password) && !text.Contains("passwordHash",StringComparison.OrdinalIgnoreCase),"no secret in response");
+        Check(user.GetProperty("permissions").EnumerateArray().Select(x => x.GetString()).Order().SequenceEqual(new[] { "incidents:read", "incidents:write", "phases:validate" }), "validator permissions");
+        var me = await browser.Send("GET", "/api/auth/me");
+        Check(me.StatusCode == HttpStatusCode.OK, "authenticated me");
+        Check(JsonDocument.Parse(await me.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString() == user.GetProperty("id").GetString(), "same me");
+        Check(!text.Contains(password) && !text.Contains("passwordHash", StringComparison.OrdinalIgnoreCase), "no secret in response");
         break;
     case "mandatory-password-routes":
         Check((await Login(browser, "operador")).StatusCode == HttpStatusCode.OK, "mandatory user login");
@@ -723,209 +749,224 @@ switch (scenario)
     }
     case "invalid":
         string? previous = null;
-        foreach(var pair in new[]{("missing",password),("operador",password+"wrong"),("inactive",password),("locked",password)})
+        foreach (var pair in new[] { ("missing", password), ("operador", password + "wrong"), ("inactive", password), ("locked", password) })
         {
             using var b = NewBrowser();
-            var response=await Login(b,pair.Item1,pair.Item2);
-            Check(response.StatusCode==HttpStatusCode.Unauthorized,"generic credential failure " + pair.Item1);
-            var body=await response.Content.ReadAsStringAsync();
-            Check(previous is null || previous==body,"uniform public failure body"); previous=body;
+            var response = await Login(b, pair.Item1, pair.Item2);
+            Check(response.StatusCode == HttpStatusCode.Unauthorized, "generic credential failure " + pair.Item1);
+            var body = await response.Content.ReadAsStringAsync();
+            Check(previous is null || previous == body, "uniform public failure body"); previous = body;
         }
         break;
     case "auth-audit":
-        Check((await browser.Send("GET", "/api/auth/me")).StatusCode==HttpStatusCode.Unauthorized,"generic unauthorized response");
-        Check(factory.Audit.Events.Count==0,"generic 401 is not an authentication audit event");
-        Check((await browser.Send("POST","/api/auth/login",new {username="validador",password},csrf:false)).StatusCode==HttpStatusCode.BadRequest,"CSRF rejects before authentication");
-        Check(factory.Audit.Events.Count==0,"rejected CSRF is not an authentication audit event");
-        foreach(var pair in new[]{("missing",password),("operador",password+"wrong"),("inactive",password),("locked",password)})
+        Check((await browser.Send("GET", "/api/auth/me")).StatusCode == HttpStatusCode.Unauthorized, "generic unauthorized response");
+        Check(factory.Audit.Events.Count == 0, "generic 401 is not an authentication audit event");
+        Check((await browser.Send("POST", "/api/auth/login", new { username = "validador", password }, csrf: false)).StatusCode == HttpStatusCode.BadRequest, "CSRF rejects before authentication");
+        Check(factory.Audit.Events.Count == 0, "rejected CSRF is not an authentication audit event");
+        foreach (var pair in new[] { ("missing", password), ("operador", password + "wrong"), ("inactive", password), ("locked", password) })
         {
             using var rejected = NewBrowser();
-            Check((await Login(rejected,pair.Item1,pair.Item2)).StatusCode==HttpStatusCode.Unauthorized,"audited rejection " + pair.Item1);
+            Check((await Login(rejected, pair.Item1, pair.Item2)).StatusCode == HttpStatusCode.Unauthorized, "audited rejection " + pair.Item1);
         }
-        Check((await Login(browser)).StatusCode==HttpStatusCode.OK,"audited successful login");
-        Check((await browser.Send("POST","/api/auth/logout")).StatusCode==HttpStatusCode.NoContent,"audited logout");
-        var auditEvents=factory.Audit.Events.ToArray();
-        Check(auditEvents.Length==6,"one bounded event per completed authentication action");
-        Check(auditEvents.Take(4).All(x=>x.Action=="auth.login"&&x.Outcome=="rejected"&&x.ActorUserId is null&&x.EntityId=="anonymous"),"rejected login shape");
-        Check(auditEvents.Take(4).Select(x=>x.Reason).SequenceEqual(new[]{"invalid_credentials","invalid_credentials","inactive","locked_out"}),"internal rejection reasons");
-        var successfulLogin=auditEvents[4];
-        Check(successfulLogin.Action=="auth.login"&&successfulLogin.Outcome=="succeeded"&&successfulLogin.ActorUserId is not null&&successfulLogin.EntityId==successfulLogin.ActorUserId.ToString(),"successful login shape");
-        var successfulLogout=auditEvents[5];
-        Check(successfulLogout.Action=="auth.logout"&&successfulLogout.Outcome=="succeeded"&&successfulLogout.ActorUserId==successfulLogin.ActorUserId,"successful logout shape");
-        Check(auditEvents.All(x=>!string.IsNullOrWhiteSpace(x.CorrelationId)&&x.CorrelationId!.Length<=128),"bounded correlation IDs");
-        var auditJson=JsonSerializer.Serialize(auditEvents);
-        Check(!auditJson.Contains("Username",StringComparison.OrdinalIgnoreCase),"audit contract has no username field");
-        foreach(var forbidden in new[]{password,"missing","operador","GDS.Session","XSRF-TOKEN"})
-            Check(!auditJson.Contains(forbidden,StringComparison.OrdinalIgnoreCase),"audit excludes credential, username, cookie and token material: " + forbidden);
+        Check((await Login(browser)).StatusCode == HttpStatusCode.OK, "audited successful login");
+        Check((await browser.Send("POST", "/api/auth/logout")).StatusCode == HttpStatusCode.NoContent, "audited logout");
+        var auditEvents = factory.Audit.Events.ToArray();
+        Check(auditEvents.Length == 6, "one bounded event per completed authentication action");
+        Check(auditEvents.Take(4).All(x => x.Action == "auth.login" && x.Outcome == "rejected" && x.ActorUserId is null && x.EntityId == "anonymous"), "rejected login shape");
+        Check(auditEvents.Take(4).Select(x => x.Reason).SequenceEqual(new[] { "invalid_credentials", "invalid_credentials", "inactive", "locked_out" }), "internal rejection reasons");
+        var successfulLogin = auditEvents[4];
+        Check(successfulLogin.Action == "auth.login" && successfulLogin.Outcome == "succeeded" && successfulLogin.ActorUserId is not null && successfulLogin.EntityId == successfulLogin.ActorUserId.ToString(), "successful login shape");
+        var successfulLogout = auditEvents[5];
+        Check(successfulLogout.Action == "auth.logout" && successfulLogout.Outcome == "succeeded" && successfulLogout.ActorUserId == successfulLogin.ActorUserId, "successful logout shape");
+        Check(auditEvents.All(x => !string.IsNullOrWhiteSpace(x.CorrelationId) && x.CorrelationId!.Length <= 128), "bounded correlation IDs");
+        var auditJson = JsonSerializer.Serialize(auditEvents);
+        Check(!auditJson.Contains("Username", StringComparison.OrdinalIgnoreCase), "audit contract has no username field");
+        foreach (var forbidden in new[] { password, "missing", "operador", "GDS.Session", "XSRF-TOKEN" })
+            Check(!auditJson.Contains(forbidden, StringComparison.OrdinalIgnoreCase), "audit excludes credential, username, cookie and token material: " + forbidden);
+        break;
+    case "auth-abort-after-credentials":
+        var accessor = factory.Services.GetRequiredService<IHttpContextAccessor>();
+        factory.PasswordHasher.AfterVerify = () =>
+            accessor.HttpContext!.RequestAborted = new CancellationToken(canceled: true);
+        using (var interrupted = await Login(browser))
+            Check(!interrupted.IsSuccessStatusCode, "cancelled request must not sign in");
+        Check(browser.Cookies.GetCookies(browser.Client.BaseAddress!)["GDS.Session"] is null, "no session after cancellation");
+        Check(factory.Audit.Events is [{ Action: "auth.login", Outcome: "rejected", Reason: "request_aborted", ActorUserId: not null }],
+            "interrupted login must still audit the attempted sign-in exactly once");
         break;
     case "auth-audit-failure":
-        factory.Audit.FailWrites=true;
-        var unavailableLogin=await Login(browser);
-        Check(unavailableLogin.StatusCode==HttpStatusCode.ServiceUnavailable,"successful credentials fail closed when audit storage is unavailable");
-        Check(browser.Cookies.GetCookies(browser.Client.BaseAddress!)["GDS.Session"] is null,"audit failure issues no session cookie");
-        using(var rejected=NewBrowser())
-            Check((await Login(rejected,"missing")).StatusCode==HttpStatusCode.ServiceUnavailable,"rejected credentials use the same audit failure response");
-        factory.Audit.FailWrites=false;
-        Check((await Login(browser)).StatusCode==HttpStatusCode.OK,"login recovers with audit storage");
-        factory.Audit.FailWrites=true;
-        Check((await browser.Send("POST","/api/auth/logout")).StatusCode==HttpStatusCode.ServiceUnavailable,"logout reports unavailable audit storage");
-        Check((await browser.Send("GET","/api/auth/me")).StatusCode==HttpStatusCode.Unauthorized,"logout remains fail-safe by revoking the session before the failed audit");
+        factory.Audit.FailWrites = true;
+        var unavailableLogin = await Login(browser);
+        Check(unavailableLogin.StatusCode == HttpStatusCode.ServiceUnavailable, "successful credentials fail closed when audit storage is unavailable");
+        Check(browser.Cookies.GetCookies(browser.Client.BaseAddress!)["GDS.Session"] is null, "audit failure issues no session cookie");
+        using (var rejected = NewBrowser())
+            Check((await Login(rejected, "missing")).StatusCode == HttpStatusCode.ServiceUnavailable, "rejected credentials use the same audit failure response");
+        factory.Audit.FailWrites = false;
+        Check((await Login(browser)).StatusCode == HttpStatusCode.OK, "login recovers with audit storage");
+        factory.Audit.FailWrites = true;
+        Check((await browser.Send("POST", "/api/auth/logout")).StatusCode == HttpStatusCode.ServiceUnavailable, "logout reports unavailable audit storage");
+        Check((await browser.Send("GET", "/api/auth/me")).StatusCode == HttpStatusCode.Unauthorized, "logout remains fail-safe by revoking the session before the failed audit");
         break;
     case "auth-signin-failure":
-        var failedSignIn=await Login(browser);
-        Check(failedSignIn.StatusCode==HttpStatusCode.ServiceUnavailable,"cookie handler failure is unavailable");
-        Check(browser.Cookies.GetCookies(browser.Client.BaseAddress!)["GDS.Session"] is null,"cookie handler failure issues no session cookie");
-        Check(factory.Audit.Events.All(x=>x.Action!="auth.login"||x.Outcome!="succeeded"),"failed cookie emission cannot be audited as a successful login");
-        Check((await browser.Send("GET","/api/auth/me")).StatusCode==HttpStatusCode.Unauthorized,"cookie handler failure leaves no usable session");
+        var failedSignIn = await Login(browser);
+        Check(failedSignIn.StatusCode == HttpStatusCode.ServiceUnavailable, "cookie handler failure is unavailable");
+        Check(browser.Cookies.GetCookies(browser.Client.BaseAddress!)["GDS.Session"] is null, "cookie handler failure issues no session cookie");
+        Check(factory.Audit.Events.All(x => x.Action != "auth.login" || x.Outcome != "succeeded"), "failed cookie emission cannot be audited as a successful login");
+        Check((await browser.Send("GET", "/api/auth/me")).StatusCode == HttpStatusCode.Unauthorized, "cookie handler failure leaves no usable session");
         break;
     case "csrf":
-        Check((await browser.Send("POST","/api/auth/login",new {username="validador",password},csrf:false)).StatusCode==HttpStatusCode.BadRequest,"login requires CSRF");
+        Check((await browser.Send("POST", "/api/auth/login", new { username = "validador", password }, csrf: false)).StatusCode == HttpStatusCode.BadRequest, "login requires CSRF");
         await Csrf(browser);
-        Check((await browser.Send("POST","/api/auth/login",new {username="validador",password},token:"invalid")).StatusCode==HttpStatusCode.BadRequest,"invalid login CSRF");
+        Check((await browser.Send("POST", "/api/auth/login", new { username = "validador", password }, token: "invalid")).StatusCode == HttpStatusCode.BadRequest, "invalid login CSRF");
         var anonymousToken = browser.Token;
-        Check((await Login(browser)).StatusCode==HttpStatusCode.OK,"login");
-        Check(browser.Token!=anonymousToken,"login issues identity-bound token");
-        foreach(var (method,path,body) in new (string,string,object?)[]{
+        Check((await Login(browser)).StatusCode == HttpStatusCode.OK, "login");
+        Check(browser.Token != anonymousToken, "login issues identity-bound token");
+        foreach (var (method, path, body) in new (string, string, object?)[]{
             ("POST","/api/auth/logout",null),("POST","/api/notes",noteInput),
             ("PUT","/api/notes/other",noteInput),("DELETE","/api/notes/other?expectedRevision=0",null),
             ("PUT","/api/notes/other/phases/indications",new {expectedRevision=0,data=PhaseData.Empty()}),
             ("POST","/api/notes/other/phases/indications/validate",new {expectedRevision=0})})
         {
-            Check((await browser.Send(method,path,body,csrf:false)).StatusCode==HttpStatusCode.BadRequest,"missing CSRF " + path);
-            Check((await browser.Send(method,path,body,token:"invalid")).StatusCode==HttpStatusCode.BadRequest,"wrong CSRF " + path);
-            Check((await browser.Send(method,path,body,token:anonymousToken)).StatusCode==HttpStatusCode.BadRequest,"anonymous token rejected " + path);
+            Check((await browser.Send(method, path, body, csrf: false)).StatusCode == HttpStatusCode.BadRequest, "missing CSRF " + path);
+            Check((await browser.Send(method, path, body, token: "invalid")).StatusCode == HttpStatusCode.BadRequest, "wrong CSRF " + path);
+            Check((await browser.Send(method, path, body, token: anonymousToken)).StatusCode == HttpStatusCode.BadRequest, "anonymous token rejected " + path);
         }
-        Check((await browser.Send("POST","/api/notes",noteInput)).StatusCode==HttpStatusCode.OK,"new authenticated token valid");
+        Check((await browser.Send("POST", "/api/notes", noteInput)).StatusCode == HttpStatusCode.OK, "new authenticated token valid");
         break;
     case "revocation":
     case "disabled":
     case "deleted":
     case "stamp":
-        Check((await Login(browser)).StatusCode==HttpStatusCode.OK,"login");
-        using (var copy=NewBrowser())
+        Check((await Login(browser)).StatusCode == HttpStatusCode.OK, "login");
+        using (var copy = NewBrowser())
         {
             copy.CopyFrom(browser);
-            Check((await copy.Send("GET","/api/auth/me")).StatusCode==HttpStatusCode.OK,"copied cookie works before revocation");
-            if(scenario=="revocation")
+            Check((await copy.Send("GET", "/api/auth/me")).StatusCode == HttpStatusCode.OK, "copied cookie works before revocation");
+            if (scenario == "revocation")
             {
-                var oldToken=browser.Token;
-                Check((await browser.Send("POST","/api/auth/logout")).StatusCode==HttpStatusCode.NoContent,"logout");
-                Check(browser.Token!=oldToken,"logout replaces bound token");
-                Check((await browser.Send("POST","/api/auth/login",new {username="validador",password})).StatusCode==HttpStatusCode.OK,"anonymous token usable after logout");
+                var oldToken = browser.Token;
+                Check((await browser.Send("POST", "/api/auth/logout")).StatusCode == HttpStatusCode.NoContent, "logout");
+                Check(browser.Token != oldToken, "logout replaces bound token");
+                Check((await browser.Send("POST", "/api/auth/login", new { username = "validador", password })).StatusCode == HttpStatusCode.OK, "anonymous token usable after logout");
             }
-            else if(scenario=="disabled") await ChangeUser("validador", u=>{u.IsActive=false;return Task.CompletedTask;});
-            else if(scenario=="stamp") await ChangeUser("validador", u=>{u.SecurityStamp=Guid.NewGuid().ToString();return Task.CompletedTask;});
-            else {using var scope=factory.Services.CreateScope(); await scope.ServiceProvider.GetRequiredService<ApplicationIdentityDbContext>().Users.Where(x=>x.UserName=="validador").ExecuteDeleteAsync();}
-            Check((await copy.Send("GET","/api/auth/me")).StatusCode==HttpStatusCode.Unauthorized,"old cookie revoked on next request");
+            else if (scenario == "disabled") await ChangeUser("validador", u => { u.IsActive = false; return Task.CompletedTask; });
+            else if (scenario == "stamp") await ChangeUser("validador", u => { u.SecurityStamp = Guid.NewGuid().ToString(); return Task.CompletedTask; });
+            else { using var scope = factory.Services.CreateScope(); await scope.ServiceProvider.GetRequiredService<ApplicationIdentityDbContext>().Users.Where(x => x.UserName == "validador").ExecuteDeleteAsync(); }
+            Check((await copy.Send("GET", "/api/auth/me")).StatusCode == HttpStatusCode.Unauthorized, "old cookie revoked on next request");
         }
         break;
     case "cookie":
-        var csrfResponse=await Csrf(browser);
-        var csrfCookies=csrfResponse.Headers.GetValues("Set-Cookie").ToArray();
-        Check(csrfCookies.Length==2,"two CSRF cookies");
-        Check(csrfCookies.Single(x=>x.StartsWith("XSRF-TOKEN=")).Contains("httponly",StringComparison.OrdinalIgnoreCase)==false,"readable XSRF token");
-        Check(csrfCookies.Any(x=>!x.StartsWith("XSRF-TOKEN=")&&x.Contains("httponly",StringComparison.OrdinalIgnoreCase)),"internal HttpOnly token");
-        var cookieResponse=await Login(browser);
-        var authSet=cookieResponse.Headers.GetValues("Set-Cookie").Single(x=>x.StartsWith("GDS.Session="));
-        foreach(var cookie in csrfCookies.Append(authSet)) {
-            Check(cookie.Contains("path=/",StringComparison.OrdinalIgnoreCase)&&cookie.Contains("samesite=lax",StringComparison.OrdinalIgnoreCase),"cookie scope");
-            Check(!cookie.Contains("domain=",StringComparison.OrdinalIgnoreCase),"host only");
-            Check(!cookie.Contains("secure",StringComparison.OrdinalIgnoreCase),"Testing HTTP cookie");
+        var csrfResponse = await Csrf(browser);
+        var csrfCookies = csrfResponse.Headers.GetValues("Set-Cookie").ToArray();
+        Check(csrfCookies.Length == 2, "two CSRF cookies");
+        Check(csrfCookies.Single(x => x.StartsWith("XSRF-TOKEN=")).Contains("httponly", StringComparison.OrdinalIgnoreCase) == false, "readable XSRF token");
+        Check(csrfCookies.Any(x => !x.StartsWith("XSRF-TOKEN=") && x.Contains("httponly", StringComparison.OrdinalIgnoreCase)), "internal HttpOnly token");
+        var cookieResponse = await Login(browser);
+        var authSet = cookieResponse.Headers.GetValues("Set-Cookie").Single(x => x.StartsWith("GDS.Session="));
+        foreach (var cookie in csrfCookies.Append(authSet))
+        {
+            Check(cookie.Contains("path=/", StringComparison.OrdinalIgnoreCase) && cookie.Contains("samesite=lax", StringComparison.OrdinalIgnoreCase), "cookie scope");
+            Check(!cookie.Contains("domain=", StringComparison.OrdinalIgnoreCase), "host only");
+            Check(!cookie.Contains("secure", StringComparison.OrdinalIgnoreCase), "Testing HTTP cookie");
         }
-        Check(authSet.Contains("httponly",StringComparison.OrdinalIgnoreCase)&&!authSet.Contains("expires=",StringComparison.OrdinalIgnoreCase)&&!authSet.Contains("max-age",StringComparison.OrdinalIgnoreCase),"session not persistent");
-        var options=factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
-        Check(options.ExpireTimeSpan==TimeSpan.FromHours(8)&&!options.SlidingExpiration,"8h absolute no sliding");
-        var authCookie=browser.Cookies.GetCookies(browser.Client.BaseAddress!)["GDS.Session"]!;
-        var ticket=options.TicketDataFormat.Unprotect(authCookie.Value)!;
-        Check(ticket.Properties.ExpiresUtc-ticket.Properties.IssuedUtc==TimeSpan.FromHours(8),"actual ticket 8h");
-        ticket.Properties.ExpiresUtc=DateTimeOffset.UtcNow.AddMinutes(-1);
-        authCookie.Value=options.TicketDataFormat.Protect(ticket);
-        Check((await browser.Send("GET","/api/auth/me")).StatusCode==HttpStatusCode.Unauthorized,"expired cookie rejected");
-        Check((await browser.Send("POST","/api/auth/logout")).StatusCode==HttpStatusCode.Unauthorized,"expired logout is 401");
-        authCookie.Value="tampered";
-        Check((await browser.Send("GET","/api/auth/me")).StatusCode==HttpStatusCode.Unauthorized,"altered cookie rejected");
+        Check(authSet.Contains("httponly", StringComparison.OrdinalIgnoreCase) && !authSet.Contains("expires=", StringComparison.OrdinalIgnoreCase) && !authSet.Contains("max-age", StringComparison.OrdinalIgnoreCase), "session not persistent");
+        var options = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
+        Check(options.ExpireTimeSpan == TimeSpan.FromHours(8) && !options.SlidingExpiration, "8h absolute no sliding");
+        var authCookie = browser.Cookies.GetCookies(browser.Client.BaseAddress!)["GDS.Session"]!;
+        var ticket = options.TicketDataFormat.Unprotect(authCookie.Value)!;
+        Check(ticket.Properties.ExpiresUtc - ticket.Properties.IssuedUtc == TimeSpan.FromHours(8), "actual ticket 8h");
+        ticket.Properties.ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(-1);
+        authCookie.Value = options.TicketDataFormat.Protect(ticket);
+        Check((await browser.Send("GET", "/api/auth/me")).StatusCode == HttpStatusCode.Unauthorized, "expired cookie rejected");
+        Check((await browser.Send("POST", "/api/auth/logout")).StatusCode == HttpStatusCode.Unauthorized, "expired logout is 401");
+        authCookie.Value = "tampered";
+        Check((await browser.Send("GET", "/api/auth/me")).StatusCode == HttpStatusCode.Unauthorized, "altered cookie rejected");
         break;
     case "limited-read":
-        Check((await Login(browser)).StatusCode==HttpStatusCode.OK,"login");
-        var older=JsonDocument.Parse(await (await browser.Send("POST","/api/notes",noteInput)).Content.ReadAsStringAsync()).RootElement;
-        var olderId=older.GetProperty("id").GetString();
-        Check((await browser.Send("POST","/api/notes",noteInput)).StatusCode==HttpStatusCode.OK,"newer note");
-        var limited=JsonDocument.Parse(await (await browser.Send("GET","/api/notes")).Content.ReadAsStringAsync()).RootElement;
-        Check(limited.GetArrayLength()==1 && limited[0].GetProperty("id").GetString()!=olderId,"older own note is outside list limit");
-        var readOlder=await browser.Send("GET","/api/notes/"+olderId);
-        Check(readOlder.StatusCode==HttpStatusCode.OK,"own note outside list limit must remain readable; got "+(int)readOlder.StatusCode);
-        Check(JsonDocument.Parse(await readOlder.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()==olderId,"correct individual record");
-        using(var stranger=NewBrowser()) {
-            Check((await Login(stranger,"validador2")).StatusCode==HttpStatusCode.OK,"other login");
-            Check((await stranger.Send("GET","/api/notes/"+olderId)).StatusCode==HttpStatusCode.NotFound,"other owner remains 404 outside list limit");
+        Check((await Login(browser)).StatusCode == HttpStatusCode.OK, "login");
+        var older = JsonDocument.Parse(await (await browser.Send("POST", "/api/notes", noteInput)).Content.ReadAsStringAsync()).RootElement;
+        var olderId = older.GetProperty("id").GetString();
+        Check((await browser.Send("POST", "/api/notes", noteInput)).StatusCode == HttpStatusCode.OK, "newer note");
+        var limited = JsonDocument.Parse(await (await browser.Send("GET", "/api/notes")).Content.ReadAsStringAsync()).RootElement;
+        Check(limited.GetArrayLength() == 1 && limited[0].GetProperty("id").GetString() != olderId, "older own note is outside list limit");
+        var readOlder = await browser.Send("GET", "/api/notes/" + olderId);
+        Check(readOlder.StatusCode == HttpStatusCode.OK, "own note outside list limit must remain readable; got " + (int)readOlder.StatusCode);
+        Check(JsonDocument.Parse(await readOlder.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString() == olderId, "correct individual record");
+        using (var stranger = NewBrowser())
+        {
+            Check((await Login(stranger, "validador2")).StatusCode == HttpStatusCode.OK, "other login");
+            Check((await stranger.Send("GET", "/api/notes/" + olderId)).StatusCode == HttpStatusCode.NotFound, "other owner remains 404 outside list limit");
         }
-        Check((await browser.Send("GET","/api/notes/does-not-exist")).StatusCode==HttpStatusCode.NotFound,"missing note 404");
+        Check((await browser.Send("GET", "/api/notes/does-not-exist")).StatusCode == HttpStatusCode.NotFound, "missing note 404");
         break;
     case "exception-logs":
-        Check((await Login(browser)).StatusCode==HttpStatusCode.OK,"login");
-        var failure=await browser.Send("GET","/api/notes");
-        var failureBody=await failure.Content.ReadAsStringAsync();
-        Check(failure.StatusCode==HttpStatusCode.ServiceUnavailable,"repository failure is 503");
-        Check(JsonDocument.Parse(failureBody).RootElement.GetProperty("error").GetString()=="El servicio de incidencias no está disponible temporalmente.","HTTP failure remains generic");
-        Check(!failureBody.Contains(LimitedTestRepository.ExceptionSentinel),"exception never exposed by HTTP");
-        Check(factory.Logs.ToString().Contains(LimitedTestRepository.LogMessage),"logger captures formatted message");
-        Check(factory.Logs.ToString().Contains("System.InvalidOperationException: "+LimitedTestRepository.ExceptionSentinel),"logger must capture exception.ToString separately from message");
-        Check(factory.Logs.ToString().Contains("LimitedTestRepository"),"logger captures exception stack");
+        Check((await Login(browser)).StatusCode == HttpStatusCode.OK, "login");
+        var failure = await browser.Send("GET", "/api/notes");
+        var failureBody = await failure.Content.ReadAsStringAsync();
+        Check(failure.StatusCode == HttpStatusCode.ServiceUnavailable, "repository failure is 503");
+        Check(JsonDocument.Parse(failureBody).RootElement.GetProperty("error").GetString() == "El servicio de incidencias no está disponible temporalmente.", "HTTP failure remains generic");
+        Check(!failureBody.Contains(LimitedTestRepository.ExceptionSentinel), "exception never exposed by HTTP");
+        Check(factory.Logs.ToString().Contains(LimitedTestRepository.LogMessage), "logger captures formatted message");
+        Check(factory.Logs.ToString().Contains("System.InvalidOperationException: " + LimitedTestRepository.ExceptionSentinel), "logger must capture exception.ToString separately from message");
+        Check(factory.Logs.ToString().Contains("LimitedTestRepository"), "logger captures exception stack");
         break;
     case "ownership":
-        Check((await Login(browser)).StatusCode==HttpStatusCode.OK,"login");
-        var created=await browser.Send("POST","/api/notes",noteInput);
-        var note=JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement;
-        var id=note.GetProperty("id").GetString();
-        Check((await browser.Send("GET","/api/notes/"+id)).StatusCode==HttpStatusCode.OK,"owner can read");
-        using(var other=NewBrowser()) {
-            Check((await Login(other,"validador2")).StatusCode==HttpStatusCode.OK,"other login");
-            Check((await (await other.Send("GET","/api/notes")).Content.ReadAsStringAsync())=="[]","other cannot list");
-            foreach(var (method,path,body) in new (string,string,object?)[]{
+        Check((await Login(browser)).StatusCode == HttpStatusCode.OK, "login");
+        var created = await browser.Send("POST", "/api/notes", noteInput);
+        var note = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement;
+        var id = note.GetProperty("id").GetString();
+        Check((await browser.Send("GET", "/api/notes/" + id)).StatusCode == HttpStatusCode.OK, "owner can read");
+        using (var other = NewBrowser())
+        {
+            Check((await Login(other, "validador2")).StatusCode == HttpStatusCode.OK, "other login");
+            Check((await (await other.Send("GET", "/api/notes")).Content.ReadAsStringAsync()) == "[]", "other cannot list");
+            foreach (var (method, path, body) in new (string, string, object?)[]{
                 ("GET","/api/notes/"+id,null),("PUT","/api/notes/"+id,noteInput),("DELETE","/api/notes/"+id+"?expectedRevision=0",null),
                 ("PUT",$"/api/notes/{id}/phases/indications",new {expectedRevision=0,data=PhaseData.Empty()}),
                 ("POST",$"/api/notes/{id}/phases/indications/validate",new {expectedRevision=0})})
-                Check((await other.Send(method,path,body)).StatusCode==HttpStatusCode.NotFound,"ownership " + method+path);
+                Check((await other.Send(method, path, body)).StatusCode == HttpStatusCode.NotFound, "ownership " + method + path);
         }
         break;
     case "roles":
-        foreach(var role in new[]{"operador","validador","administrador"}) {
-            using var b=NewBrowser(); Check((await Login(b,role)).StatusCode==HttpStatusCode.OK,"role login");
-            var createdRole=await b.Send("POST","/api/notes",noteInput);
-            var own=JsonDocument.Parse(await createdRole.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString();
-            var status=(await b.Send("POST",$"/api/notes/{own}/phases/indications/validate",new{expectedRevision=0})).StatusCode;
-            Check((int)status==(role=="operador"?403:422),"role enforcement before domain validation "+role);
-            if(role!="operador") {
-                var phaseData=JsonDocument.Parse(File.ReadAllText(Path.Combine(directory,"phase.json"))).RootElement;
-                Check((await b.Send("PUT",$"/api/notes/{own}/phases/indications",new {expectedRevision=0,data=phaseData})).StatusCode==HttpStatusCode.OK,"save own valid phase");
-                var valid=await b.Send("POST",$"/api/notes/{own}/phases/indications/validate",new {expectedRevision=1});
-                Check(valid.StatusCode==HttpStatusCode.OK,"validator/admin validates own complete phase");
-                var validated=JsonDocument.Parse(await valid.Content.ReadAsStringAsync()).RootElement;
-                Check(validated.GetProperty("workflow").GetProperty("phases")[0].GetProperty("validatedBy").GetString()==validated.GetProperty("userId").GetString(),"actor must be authenticated owner UUID");
+        foreach (var role in new[] { "operador", "validador", "administrador" })
+        {
+            using var b = NewBrowser(); Check((await Login(b, role)).StatusCode == HttpStatusCode.OK, "role login");
+            var createdRole = await b.Send("POST", "/api/notes", noteInput);
+            var own = JsonDocument.Parse(await createdRole.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString();
+            var status = (await b.Send("POST", $"/api/notes/{own}/phases/indications/validate", new { expectedRevision = 0 })).StatusCode;
+            Check((int)status == (role == "operador" ? 403 : 422), "role enforcement before domain validation " + role);
+            if (role != "operador")
+            {
+                var phaseData = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "phase.json"))).RootElement;
+                Check((await b.Send("PUT", $"/api/notes/{own}/phases/indications", new { expectedRevision = 0, data = phaseData })).StatusCode == HttpStatusCode.OK, "save own valid phase");
+                var valid = await b.Send("POST", $"/api/notes/{own}/phases/indications/validate", new { expectedRevision = 1 });
+                Check(valid.StatusCode == HttpStatusCode.OK, "validator/admin validates own complete phase");
+                var validated = JsonDocument.Parse(await valid.Content.ReadAsStringAsync()).RootElement;
+                Check(validated.GetProperty("workflow").GetProperty("phases")[0].GetProperty("validatedBy").GetString() == validated.GetProperty("userId").GetString(), "actor must be authenticated owner UUID");
             }
-            var publicMe=JsonDocument.Parse(await (await b.Send("GET","/api/auth/me")).Content.ReadAsStringAsync()).RootElement;
-            var permissions=publicMe.GetProperty("permissions").EnumerateArray().Select(x=>x.GetString()).ToArray();
-            Check(permissions.Length==(role=="operador"?2:role=="validador"?3:5),"permission count "+role);
+            var publicMe = JsonDocument.Parse(await (await b.Send("GET", "/api/auth/me")).Content.ReadAsStringAsync()).RootElement;
+            var permissions = publicMe.GetProperty("permissions").EnumerateArray().Select(x => x.GetString()).ToArray();
+            Check(permissions.Length == (role == "operador" ? 2 : role == "validador" ? 3 : 5), "permission count " + role);
         }
         break;
     case "rate":
         await Csrf(browser);
-        var statuses=new List<int>();
-        for(var i=0;i<12;i++) statuses.Add((int)(await browser.Send("POST","/api/auth/login",new {username="missing",password})).StatusCode);
-        Check(statuses.Contains(429)&&statuses.Take(3).All(x=>x==401),"narrow login throttle");
-        Check((await browser.Send("GET","/api/health")).StatusCode==HttpStatusCode.OK,"health not throttled");
+        var statuses = new List<int>();
+        for (var i = 0; i < 12; i++) statuses.Add((int)(await browser.Send("POST", "/api/auth/login", new { username = "missing", password })).StatusCode);
+        Check(statuses.Contains(429) && statuses.Take(3).All(x => x == 401), "narrow login throttle");
+        Check((await browser.Send("GET", "/api/health")).StatusCode == HttpStatusCode.OK, "health not throttled");
         break;
     case "login-size":
         await Csrf(browser);
-        var oversized = await browser.Send("POST", "/api/auth/login", new {username="validador", password=new string('x', 8 * 1024)});
+        var oversized = await browser.Send("POST", "/api/auth/login", new { username = "validador", password = new string('x', 8 * 1024) });
         Check(oversized.StatusCode == HttpStatusCode.RequestEntityTooLarge, "login body must have a narrow endpoint limit");
         break;
     case "global-body-size":
-        Check((await Login(browser)).StatusCode==HttpStatusCode.OK,"login for body limits");
-        var maximumBusinessInput=new {title="Maximum business input",content=new string('x',10_000),state="Area",altitude=19.0,longitude=-99.0,expectedRevision=0};
-        Check((await browser.Send("POST","/api/notes",maximumBusinessInput)).StatusCode==HttpStatusCode.OK,"maximum documented note content remains accepted");
-        var globallyOversized=new {title="Oversized",content=new string('x',2 * 1024 * 1024),state="Area",altitude=19.0,longitude=-99.0,expectedRevision=0};
-        Check((await browser.Send("POST","/api/notes",globallyOversized)).StatusCode==HttpStatusCode.RequestEntityTooLarge,"global request body limit");
+        Check((await Login(browser)).StatusCode == HttpStatusCode.OK, "login for body limits");
+        var maximumBusinessInput = new { title = "Maximum business input", content = new string('x', 10_000), state = "Area", altitude = 19.0, longitude = -99.0, expectedRevision = 0 };
+        Check((await browser.Send("POST", "/api/notes", maximumBusinessInput)).StatusCode == HttpStatusCode.OK, "maximum documented note content remains accepted");
+        var globallyOversized = new { title = "Oversized", content = new string('x', 2 * 1024 * 1024), state = "Area", altitude = 19.0, longitude = -99.0, expectedRevision = 0 };
+        Check((await browser.Send("POST", "/api/notes", globallyOversized)).StatusCode == HttpStatusCode.RequestEntityTooLarge, "global request body limit");
         break;
     case "stepup-lifecycle":
         Check((await Login(browser, "administrador")).StatusCode == HttpStatusCode.OK, "administrator login");
@@ -1274,6 +1315,7 @@ switch (scenario)
         }
         async Task<string> IssueRealStepUp(int index, string label, Browser browser)
         {
+            CaptureBrowserCookieArtifacts(label, browser);
             await using var scope = factory.Services.CreateAsyncScope();
             var database = scope.ServiceProvider.GetRequiredService<ApplicationIdentityDbContext>();
             var user = await database.Users.AsNoTracking()
@@ -1290,27 +1332,29 @@ switch (scenario)
             return value;
         }
 
-        // Production rejection path: real quota + real best-effort audit, with
-        // sentinel inspection across HTTP, logs and durable JSON.
+        // Each login consumes quota and can rehash the fixture password. Take baselines after login.
+        // Check the rejection audit and privacy across HTTP, logs and durable JSON.
         await ResetActor(3);
         using (var privacy = NewBrowser())
         {
             Check((await Login(privacy, realActorNames[3])).StatusCode == HttpStatusCode.OK, "privacy actor login");
-            CaptureBrowserCookieArtifacts("privacy browser", privacy);
+            var before = await ReadState(3);
             var privacyStep = await IssueRealStepUp(3, "privacy browser", privacy);
             var wrongSecret = secretSentinel + "-wrong-current";
             var proposedSecret = secretSentinel + "-proposed";
             var rejected = await privacy.Send("POST", "/api/auth/change-password", new
             {
-                currentPassword = wrongSecret, newPassword = proposedSecret, confirmation = proposedSecret
+                currentPassword = wrongSecret,
+                newPassword = proposedSecret,
+                confirmation = proposedSecret
             });
             var body = (await Error(rejected, HttpStatusCode.BadRequest, "current_password_invalid")).GetRawText();
             Check(!body.Contains(wrongSecret, StringComparison.Ordinal) && !body.Contains(proposedSecret, StringComparison.Ordinal),
                 "production rejection body excludes secret sentinels");
             AssertRejectionCookies(rejected, privacy, privacyStep);
             var state = await ReadState(3);
-            Check(state.Version == 10 && state.Quota == 1 && state.SuccessAudits == 0
-                && state.CurrentPasswordAudits == 1,
+            Check(state.Version == 10 && state.Hash == before.Hash && state.Quota == before.Quota + 1
+                && state.SuccessAudits == 0 && state.CurrentPasswordAudits == 1,
                 "wrong-current rejection commits one quota attempt and exactly one endpoint-owned durable audit");
             await AssertAuditPrivacy(3, wrongSecret, proposedSecret, privacyStep);
         }
@@ -1342,14 +1386,15 @@ switch (scenario)
         using (var auditFailure = NewBrowser())
         {
             Check((await Login(auditFailure, realActorNames[3])).StatusCode == HttpStatusCode.OK, "audit rollback actor login");
-            CaptureBrowserCookieArtifacts("audit-failure browser", auditFailure);
             var before = await ReadState(3);
             await ExecuteControl("INSERT INTO app.task13_test_fail_audit(enabled) VALUES (TRUE)");
             var auditFailureStep = await IssueRealStepUp(3, "audit-failure browser", auditFailure);
             var proposed = secretSentinel + "-audit-rollback";
             var response = await auditFailure.Send("POST", "/api/auth/change-password", new
             {
-                currentPassword = password, newPassword = proposed, confirmation = proposed
+                currentPassword = password,
+                newPassword = proposed,
+                confirmation = proposed
             });
             await Error(response, HttpStatusCode.ServiceUnavailable, "service_unavailable");
             AssertRejectionCookies(response, auditFailure, auditFailureStep);
@@ -1359,7 +1404,7 @@ switch (scenario)
                 && after.Hash == before.Hash && after.Version == before.Version
                 && after.Concurrency == before.Concurrency && after.Security == before.Security
                 && after.PasswordChangedAt == before.PasswordChangedAt && after.UpdatedAt == before.UpdatedAt
-                && after.Quota == 1
+                && after.Quota == before.Quota + 1
                 && after.SuccessAudits == 0 && after.ServiceAudits == 1,
                 "production audit failure rolls back every credential field but preserves quota and rejection audit");
             await AssertAuditPrivacy(3, proposed, auditFailureStep);
@@ -1375,8 +1420,7 @@ switch (scenario)
         {
             Check((await Login(first, realActorNames[0])).StatusCode == HttpStatusCode.OK, "first race login");
             Check((await Login(second, realActorNames[0])).StatusCode == HttpStatusCode.OK, "second race login");
-            CaptureBrowserCookieArtifacts("first race browser", first);
-            CaptureBrowserCookieArtifacts("second race browser", second);
+            var before = await ReadState(0);
             copied.CopyFrom(first);
             CaptureBrowserCookieArtifacts("copied race browser", copied);
             var firstStep = await IssueRealStepUp(0, "first race browser", first);
@@ -1384,9 +1428,9 @@ switch (scenario)
             await SetBarrier(0, "password", barrierBase + 1);
             var proposedA = secretSentinel + "-race-a";
             var proposedB = secretSentinel + "-race-b";
-            var firstTask = first.Send("POST", "/api/auth/change-password", new { currentPassword=password,newPassword=proposedA,confirmation=proposedA });
+            var firstTask = first.Send("POST", "/api/auth/change-password", new { currentPassword = password, newPassword = proposedA, confirmation = proposedA });
             await WaitForDatabaseBarrier(1, 1, "first password update");
-            var secondTask = second.Send("POST", "/api/auth/change-password", new { currentPassword=password,newPassword=proposedB,confirmation=proposedB });
+            var secondTask = second.Send("POST", "/api/auth/change-password", new { currentPassword = password, newPassword = proposedB, confirmation = proposedB });
             await WaitForDatabaseBarrier(2, 1, "second password update");
             await ReleaseBarrier(barrierBase + 1);
             var responses = await Task.WhenAll(firstTask, secondTask);
@@ -1403,7 +1447,7 @@ switch (scenario)
             Check(state.Active && !state.Mandatory && state.Version == 11
                 && state.Concurrency != state.Security && state.Concurrency?.Length == 64 && state.Security?.Length == 64
                 && state.PasswordChangedAt is not null && state.UpdatedAt == state.PasswordChangedAt
-                && state.SuccessAudits == 1 && state.ConcurrencyAudits == 1 && state.Quota == 2
+                && state.SuccessAudits == 1 && state.ConcurrencyAudits == 1 && state.Quota == before.Quota + 2
                 && verifier.VerifyHashedPassword(new ApplicationUser(), state.Hash, winner.Item3) != PasswordVerificationResult.Failed,
                 "real race persists one hash/stamp/version/audit winner and two quota attempts");
             AddPrivacyArtifact("committed race password", winner.Item3);
@@ -1420,14 +1464,14 @@ switch (scenario)
         using (var disableClient = NewBrowser())
         {
             Check((await Login(disableClient, realActorNames[1])).StatusCode == HttpStatusCode.OK, "disable-race login");
-            CaptureBrowserCookieArtifacts("disable-race browser", disableClient);
+            var before = await ReadState(1);
             var disableStep = await IssueRealStepUp(1, "disable-race browser", disableClient);
             await SetBarrier(1, "disable", barrierBase + 2);
             var disableTask = store.MutateUserAsync(new(adminId, AdminUserMutationKind.Status,
                 new(realActorIds[1], 10, "10", null, false), DateTimeOffset.UtcNow, "task13-disable-wins"), default);
             await WaitForDatabaseBarrier(1, 1, "disable update");
             var proposed = secretSentinel + "-disable-loser";
-            var passwordTask = disableClient.Send("POST", "/api/auth/change-password", new { currentPassword=password,newPassword=proposed,confirmation=proposed });
+            var passwordTask = disableClient.Send("POST", "/api/auth/change-password", new { currentPassword = password, newPassword = proposed, confirmation = proposed });
             await WaitForDatabaseBarrier(2, 1, "password waiting behind disable");
             await ReleaseBarrier(barrierBase + 2);
             Check((await disableTask).Kind == AdminUserMutationOutcomeKind.Updated, "production administrative disable wins");
@@ -1435,12 +1479,12 @@ switch (scenario)
             await Error(rejected, HttpStatusCode.Conflict, "credential_state_changed");
             AssertRejectionCookies(rejected, disableClient, disableStep);
             var state = await ReadState(1);
-            Check(!state.Active && state.Mandatory && state.Version == 11 && state.Hash == hashes[1]
+            Check(!state.Active && state.Mandatory && state.Version == 11 && state.Hash == before.Hash
                 && state.PasswordChangedAt is null
                 && state.Concurrency is { Length: 64 } && state.Security is { Length: 64 }
                 && state.Concurrency != state.Security
                 && state.SuccessAudits == 0 && state.ConcurrencyAudits == 1
-                && state.AdminStatusAudits == 1 && state.Quota == 1,
+                && state.AdminStatusAudits == 1 && state.Quota == before.Quota + 1,
                 "disable winner stays inactive and password loser writes no credential or success audit");
             await AssertAuditPrivacy(1, proposed, disableStep);
         }
@@ -1452,11 +1496,11 @@ switch (scenario)
         using (var passwordWinner = NewBrowser())
         {
             Check((await Login(passwordWinner, realActorNames[2])).StatusCode == HttpStatusCode.OK, "password-wins login");
-            CaptureBrowserCookieArtifacts("password-winner browser", passwordWinner);
+            var before = await ReadState(2);
             var passwordWinnerStep = await IssueRealStepUp(2, "password-winner browser", passwordWinner);
             await SetBarrier(2, "password", barrierBase + 3);
             var proposed = secretSentinel + "-password-winner";
-            var passwordTask = passwordWinner.Send("POST", "/api/auth/change-password", new { currentPassword=password,newPassword=proposed,confirmation=proposed });
+            var passwordTask = passwordWinner.Send("POST", "/api/auth/change-password", new { currentPassword = password, newPassword = proposed, confirmation = proposed });
             await WaitForDatabaseBarrier(1, 1, "password winner update");
             var disableTask = store.MutateUserAsync(new(adminId, AdminUserMutationKind.Status,
                 new(realActorIds[2], 10, "10", null, false), DateTimeOffset.UtcNow, "task13-stale-disable"), default);
@@ -1467,12 +1511,12 @@ switch (scenario)
                 "stale administrative disable cannot overwrite the password winner");
             var state = await ReadState(2);
             var verifier = new PasswordHasher<ApplicationUser>();
-            Check(state.Active && !state.Mandatory && state.Version == 11 && state.Hash != hashes[2]
+            Check(state.Active && !state.Mandatory && state.Version == 11 && state.Hash != before.Hash
                 && state.PasswordChangedAt is not null && state.UpdatedAt == state.PasswordChangedAt
                 && state.Concurrency is { Length: 64 } && state.Security is { Length: 64 }
                 && state.Concurrency != state.Security
                 && state.SuccessAudits == 1 && state.ConcurrencyAudits == 0
-                && state.AdminStatusAudits == 0 && state.Quota == 1
+                && state.AdminStatusAudits == 0 && state.Quota == before.Quota + 1
                 && verifier.VerifyHashedPassword(new ApplicationUser(), state.Hash, proposed) != PasswordVerificationResult.Failed,
                 "password winner remains active with one exact credential audit and quota attempt");
             AddPrivacyArtifact("committed final password", proposed);
@@ -1518,90 +1562,107 @@ switch (scenario)
     }
     default: throw new Exception("Unknown scenario");
 }
-Check(!factory.Logs.ToString().Contains(password),"password absent from logs");
-foreach(var hash in hashes) Check(!factory.Logs.ToString().Contains(hash),"hash absent from logs");
-foreach(var body in Browser.ResponseBodies) {
-    Check(!body.Contains(password) && !hashes.Any(body.Contains),"no password/hash in any response");
-    Check(!body.Contains("Data Source=",StringComparison.OrdinalIgnoreCase) && !body.Contains("ConnectionStrings",StringComparison.OrdinalIgnoreCase),"no connection string in response");
+Check(!factory.Logs.ToString().Contains(password), "password absent from logs");
+foreach (var hash in hashes) Check(!factory.Logs.ToString().Contains(hash), "hash absent from logs");
+foreach (var body in Browser.ResponseBodies)
+{
+    Check(!body.Contains(password) && !hashes.Any(body.Contains), "no password/hash in any response");
+    Check(!body.Contains("Data Source=", StringComparison.OrdinalIgnoreCase) && !body.Contains("ConnectionStrings", StringComparison.OrdinalIgnoreCase), "no connection string in response");
 }
-Check(!factory.Logs.ToString().Contains("Data Source=",StringComparison.OrdinalIgnoreCase),"no connection string in logs");
+Check(!factory.Logs.ToString().Contains("Data Source=", StringComparison.OrdinalIgnoreCase), "no connection string in logs");
 Console.WriteLine("PASS " + scenario);
 
-sealed class Browser:IDisposable {
-    public static List<string> ResponseBodies {get;}=new();
-    public CookieContainer Cookies {get;}=new();
-    public HttpClient Client {get;}
-    public string? Token=>Cookies.GetCookies(Client.BaseAddress!)["XSRF-TOKEN"]?.Value;
-    public Browser(Uri url) {Client=new(new HttpClientHandler{CookieContainer=Cookies,AllowAutoRedirect=false,ServerCertificateCustomValidationCallback=HttpClientHandler.DangerousAcceptAnyServerCertificateValidator}){BaseAddress=url};}
-    public async Task<HttpResponseMessage> Send(string method,string path,object? body=null,bool csrf=true,string? token=null) {
-        var request=new HttpRequestMessage(new HttpMethod(method),path);
-        if(body is not null) request.Content=JsonContent.Create(body);
-        if(csrf && (token??Token) is {} value) request.Headers.Add("X-XSRF-TOKEN",value);
-        var response=await Client.SendAsync(request);
+sealed class Browser : IDisposable
+{
+    public static List<string> ResponseBodies { get; } = new();
+    public CookieContainer Cookies { get; } = new();
+    public HttpClient Client { get; }
+    public string? Token => Cookies.GetCookies(Client.BaseAddress!)["XSRF-TOKEN"]?.Value;
+    public Browser(Uri url) { Client = new(new HttpClientHandler { CookieContainer = Cookies, AllowAutoRedirect = false, ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator }) { BaseAddress = url }; }
+    public async Task<HttpResponseMessage> Send(string method, string path, object? body = null, bool csrf = true, string? token = null)
+    {
+        var request = new HttpRequestMessage(new HttpMethod(method), path);
+        if (body is not null) request.Content = JsonContent.Create(body);
+        if (csrf && (token ?? Token) is { } value) request.Headers.Add("X-XSRF-TOKEN", value);
+        var response = await Client.SendAsync(request);
         ResponseBodies.Add(await response.Content.ReadAsStringAsync());
         return response;
     }
-    public async Task<HttpResponseMessage> SendRaw(string method,string path,string body,bool csrf=true,string? token=null,bool chunked=false) {
-        var request=new HttpRequestMessage(new HttpMethod(method),path) {
-            Content=new StringContent(body,System.Text.Encoding.UTF8,"application/json")
+    public async Task<HttpResponseMessage> SendRaw(string method, string path, string body, bool csrf = true, string? token = null, bool chunked = false)
+    {
+        var request = new HttpRequestMessage(new HttpMethod(method), path)
+        {
+            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
         };
-        if(chunked){request.Content.Headers.ContentLength=null;request.Headers.TransferEncodingChunked=true;}
-        if(csrf && (token??Token) is {} value) request.Headers.Add("X-XSRF-TOKEN",value);
-        var response=await Client.SendAsync(request);
+        if (chunked) { request.Content.Headers.ContentLength = null; request.Headers.TransferEncodingChunked = true; }
+        if (csrf && (token ?? Token) is { } value) request.Headers.Add("X-XSRF-TOKEN", value);
+        var response = await Client.SendAsync(request);
         ResponseBodies.Add(await response.Content.ReadAsStringAsync());
         return response;
     }
-    public void CopyFrom(Browser other) {
-        foreach(Cookie cookie in other.Cookies.GetCookies(other.Client.BaseAddress!))
-            Cookies.Add(Client.BaseAddress!,new Cookie(cookie.Name,cookie.Value,cookie.Path) {Secure=cookie.Secure, HttpOnly=cookie.HttpOnly});
+    public void CopyFrom(Browser other)
+    {
+        foreach (Cookie cookie in other.Cookies.GetCookies(other.Client.BaseAddress!))
+            Cookies.Add(Client.BaseAddress!, new Cookie(cookie.Name, cookie.Value, cookie.Path) { Secure = cookie.Secure, HttpOnly = cookie.HttpOnly });
     }
-    public void Dispose()=>Client.Dispose();
+    public void Dispose() => Client.Dispose();
 }
-sealed class SessionFactory(string directory, string environment="Testing", string scenario=""):WebApplicationFactory<Note> {
-    public System.Text.StringBuilder Logs {get;}=new();
-    public MemoryAuthenticationAuditStore Audit {get;}=new();
-    public MemoryIdentitySecurityAudit SecurityAudit {get;}=new();
-    public UnavailableIdentityReadiness UnavailableReadiness {get;}=new();
-    public List<string> Order {get;}=[];
-    public TrackingPasswordHasher PasswordHasher {get;}=new();
-    public MemoryIdentityRateLimiter RateLimiter {get;}=new();
-    public SessionPasswordChangeStore PasswordChangeStore {get;}=new(directory);
-    public string RateLimitHmacSecretBase64 {get;}=Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
-    protected override void ConfigureWebHost(IWebHostBuilder builder) {
-        var useRealPasswordStore=scenario=="change-password-real-postgres";
+sealed class SessionFactory(string directory, string environment = "Testing", string scenario = "") : WebApplicationFactory<Note>
+{
+    public System.Text.StringBuilder Logs { get; } = new();
+    public MemoryAuthenticationAuditStore Audit { get; } = new();
+    public MemoryIdentitySecurityAudit SecurityAudit { get; } = new();
+    public UnavailableIdentityReadiness UnavailableReadiness { get; } = new();
+    public List<string> Order { get; } = [];
+    public TrackingPasswordHasher PasswordHasher { get; } = new();
+    public MemoryIdentityRateLimiter RateLimiter { get; } = new();
+    public SessionPasswordChangeStore PasswordChangeStore { get; } = new(directory);
+    public string RateLimitHmacSecretBase64 { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        var useRealPasswordStore = scenario == "change-password-real-postgres";
         builder.UseEnvironment(environment);
         builder.UseContentRoot(Path.GetFullPath("server"));
-        var testConfiguration=new Dictionary<string,string?> {
-            ["Notes:Provider"]=environment=="Testing"?"Json":"PostgreSql",["Catalogs:Provider"]=environment=="Testing"?"InMemory":"PostgreSql",["Notes:DataPath"]=Path.Combine(directory,"notes.json"),
-            ["DataProtection:KeyRingPath"]=Path.Combine(directory,"keys"),["Authentication:EnableTestHeaders"]=environment=="Testing"?"false":"true",
-            ["ConnectionStrings:Postgres"]="Host=localhost;Database=unused;Username=unused;Password=unused;Ssl Mode=VerifyFull",
-            ["ConnectionStrings:IdentityAdmin"]="Host=localhost;Database=unused;Username=identity;Password=unused;Ssl Mode=VerifyFull",
-            ["IdentitySecurity:RateLimitHmacKeys:0:KeyId"]="rate-limit-v1",
-            ["IdentitySecurity:RateLimitHmacKeys:0:SecretBase64"]=RateLimitHmacSecretBase64
+        var testConfiguration = new Dictionary<string, string?>
+        {
+            ["Notes:Provider"] = environment == "Testing" ? "Json" : "PostgreSql",
+            ["Catalogs:Provider"] = environment == "Testing" ? "InMemory" : "PostgreSql",
+            ["Notes:DataPath"] = Path.Combine(directory, "notes.json"),
+            ["DataProtection:KeyRingPath"] = Path.Combine(directory, "keys"),
+            ["Authentication:EnableTestHeaders"] = environment == "Testing" ? "false" : "true",
+            ["ConnectionStrings:Postgres"] = "Host=localhost;Database=unused;Username=unused;Password=unused;Ssl Mode=VerifyFull",
+            ["ConnectionStrings:IdentityAdmin"] = "Host=localhost;Database=unused;Username=identity;Password=unused;Ssl Mode=VerifyFull",
+            ["IdentitySecurity:RateLimitHmacKeys:0:KeyId"] = "rate-limit-v1",
+            ["IdentitySecurity:RateLimitHmacKeys:0:SecretBase64"] = RateLimitHmacSecretBase64
         };
-        if(useRealPasswordStore) {
-            testConfiguration["ConnectionStrings:Postgres"]=Environment.GetEnvironmentVariable("GDS_TEST_PRIMARY_CONNECTION")
+        if (useRealPasswordStore)
+        {
+            testConfiguration["ConnectionStrings:Postgres"] = Environment.GetEnvironmentVariable("GDS_TEST_PRIMARY_CONNECTION")
                 ?? throw new InvalidOperationException("Missing disposable primary connection.");
-            testConfiguration["ConnectionStrings:Catalogs"]=testConfiguration["ConnectionStrings:Postgres"];
-            testConfiguration["ConnectionStrings:IdentityAdmin"]=Environment.GetEnvironmentVariable("GDS_TEST_IDENTITY_ADMIN_CONNECTION")
+            testConfiguration["ConnectionStrings:Catalogs"] = testConfiguration["ConnectionStrings:Postgres"];
+            testConfiguration["ConnectionStrings:IdentityAdmin"] = Environment.GetEnvironmentVariable("GDS_TEST_IDENTITY_ADMIN_CONNECTION")
                 ?? throw new InvalidOperationException("Missing disposable IdentityAdmin connection.");
         }
-        if(scenario=="forwarded-trusted") {
-            testConfiguration["HttpSecurity:KnownProxies:0"]="127.0.0.1";
-            testConfiguration["HttpSecurity:KnownProxies:1"]="::1";
-            testConfiguration["HttpSecurity:KnownProxies:2"]="::ffff:127.0.0.1";
+        if (scenario == "forwarded-trusted")
+        {
+            testConfiguration["HttpSecurity:KnownProxies:0"] = "127.0.0.1";
+            testConfiguration["HttpSecurity:KnownProxies:1"] = "::1";
+            testConfiguration["HttpSecurity:KnownProxies:2"] = "::ffff:127.0.0.1";
         }
-        builder.ConfigureAppConfiguration((_,config)=>config.AddInMemoryCollection(testConfiguration));
-        builder.ConfigureServices(services=> {
-            if(!useRealPasswordStore) {
-                var options=new DbContextOptionsBuilder<ApplicationIdentityDbContext>().UseSqlite("Data Source="+Path.Combine(directory,"identity.db")).Options;
-                services.AddScoped(_=>new ApplicationIdentityDbContext(options));
+        builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(testConfiguration));
+        builder.ConfigureServices(services =>
+        {
+            if (!useRealPasswordStore)
+            {
+                var options = new DbContextOptionsBuilder<ApplicationIdentityDbContext>().UseSqlite("Data Source=" + Path.Combine(directory, "identity.db")).Options;
+                services.AddScoped(_ => new ApplicationIdentityDbContext(options));
                 services.AddSingleton<IAuthenticationAuditStore>(Audit);
                 services.AddSingleton<IIdentitySecurityAudit>(SecurityAudit);
 
                 // The session contract suite runs against SQLite-backed identity state and must
                 // not reach the PostgreSQL quota implementation. Only the PostgreSQL integration
                 // runner should exercise the distributed limiter.
+                services.AddHttpContextAccessor();
                 PasswordHasher.Order = Order;
                 RateLimiter.Order = Order;
                 SecurityAudit.Order = Order;
@@ -1610,69 +1671,80 @@ sealed class SessionFactory(string directory, string environment="Testing", stri
                 services.RemoveAll<IIdentityRateLimiter>();
                 services.AddSingleton<IIdentityRateLimiter>(RateLimiter);
             }
-            if(!useRealPasswordStore && scenario.StartsWith("change-password", StringComparison.Ordinal)) {
+            if (!useRealPasswordStore && scenario.StartsWith("change-password", StringComparison.Ordinal))
+            {
                 PasswordChangeStore.Order = Order;
                 services.RemoveAll<IIdentityAdministrationStore>();
                 services.AddSingleton<IIdentityAdministrationStore>(PasswordChangeStore);
             }
-            if(useRealPasswordStore) { }
-            else if(scenario=="health-readiness-unavailable")
+            if (useRealPasswordStore) { }
+            else if (scenario == "health-readiness-unavailable")
                 services.AddSingleton<IIdentityReadiness>(UnavailableReadiness);
             else
                 services.AddSingleton<IIdentityReadiness, ReadyIdentityReadiness>();
-            if(scenario=="auth-signin-failure")
+            if (scenario == "auth-signin-failure")
                 services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme,
-                    options=>options.Events.OnSignedIn=_=>throw new InvalidOperationException("test-only cookie handler failure"));
-            if(scenario is "limited-read" or "exception-logs")
-                services.AddSingleton<INoteRepository>(provider=>new LimitedTestRepository(provider.GetRequiredService<NoteStore>(),
-                    provider.GetRequiredService<ILogger<LimitedTestRepository>>(), scenario=="exception-logs"));
+                    options => options.Events.OnSignedIn = _ => throw new InvalidOperationException("test-only cookie handler failure"));
+            if (scenario is "limited-read" or "exception-logs")
+                services.AddSingleton<INoteRepository>(provider => new LimitedTestRepository(provider.GetRequiredService<NoteStore>(),
+                    provider.GetRequiredService<ILogger<LimitedTestRepository>>(), scenario == "exception-logs"));
         });
-        builder.ConfigureLogging(log=>{log.ClearProviders();log.SetMinimumLevel(LogLevel.Information);log.AddProvider(new CaptureLogs(Logs));});
+        builder.ConfigureLogging(log => { log.ClearProviders(); log.SetMinimumLevel(LogLevel.Information); log.AddProvider(new CaptureLogs(Logs)); });
     }
 }
-sealed class MemoryIdentitySecurityAudit:IIdentitySecurityAudit {
-    public List<IdentitySecurityRejection> Events {get;}=[];
-    public bool ObservedBeforeResponse {get;private set;}
-    public List<string>? Order {get;set;}
-    public bool FailWrites {get;set;}
-    public Task RecordRejectionAsync(IdentitySecurityRejection rejection,CancellationToken cancellationToken=default) {
+sealed class MemoryIdentitySecurityAudit : IIdentitySecurityAudit
+{
+    public List<IdentitySecurityRejection> Events { get; } = [];
+    public bool ObservedBeforeResponse { get; private set; }
+    public List<string>? Order { get; set; }
+    public bool FailWrites { get; set; }
+    public Task RecordRejectionAsync(IdentitySecurityRejection rejection, CancellationToken cancellationToken = default)
+    {
         Events.Add(rejection);
         Order?.Add("audit");
-        ObservedBeforeResponse=true;
-        if(FailWrites) throw new InvalidOperationException("test-only rejection audit failure");
+        ObservedBeforeResponse = true;
+        if (FailWrites) throw new InvalidOperationException("test-only rejection audit failure");
         return Task.CompletedTask;
     }
 }
-sealed class TrackingPasswordHasher:IPasswordHasher<ApplicationUser> {
-    readonly PasswordHasher<ApplicationUser> inner=new();
-    public int VerifyCalls {get;private set;}
-    public int HashCalls {get;private set;}
-    public int TotalCalls=>VerifyCalls+HashCalls;
-    public List<string>? Order {get;set;}
-    public string HashPassword(ApplicationUser user,string password) {
+sealed class TrackingPasswordHasher : IPasswordHasher<ApplicationUser>
+{
+    readonly PasswordHasher<ApplicationUser> inner = new();
+    public Action? AfterVerify { get; set; }
+    public int VerifyCalls { get; private set; }
+    public int HashCalls { get; private set; }
+    public int TotalCalls => VerifyCalls + HashCalls;
+    public List<string>? Order { get; set; }
+    public string HashPassword(ApplicationUser user, string password)
+    {
         HashCalls++;
         Order?.Add("hasher");
-        return inner.HashPassword(user,password);
+        return inner.HashPassword(user, password);
     }
-    public PasswordVerificationResult VerifyHashedPassword(ApplicationUser user,string hashedPassword,string providedPassword) {
+    public PasswordVerificationResult VerifyHashedPassword(ApplicationUser user, string hashedPassword, string providedPassword)
+    {
         VerifyCalls++;
         Order?.Add("hasher");
-        return inner.VerifyHashedPassword(user,hashedPassword,providedPassword);
+        var result = inner.VerifyHashedPassword(user, hashedPassword, providedPassword);
+        AfterVerify?.Invoke();
+        return result;
     }
-    public void Reset(){VerifyCalls=0;HashCalls=0;}
+    public void Reset() { VerifyCalls = 0; HashCalls = 0; }
 }
-sealed class MemoryIdentityRateLimiter:IIdentityRateLimiter {
+sealed class MemoryIdentityRateLimiter : IIdentityRateLimiter
+{
     private readonly Dictionary<string, int> _counts = new(StringComparer.Ordinal);
-    public int ConsumeCalls {get;private set;}
-    public bool DenyNext {get;set;}
-    public bool FailNext {get;set;}
-    public List<IdentityRateLimitRequest> Requests {get;}=[];
-    public List<string>? Order {get;set;}
-    public Task<IdentityRateLimitDecision> ConsumeAsync(IdentityRateLimitRequest request,CancellationToken cancellationToken) {
+    public int ConsumeCalls { get; private set; }
+    public bool DenyNext { get; set; }
+    public bool FailNext { get; set; }
+    public List<IdentityRateLimitRequest> Requests { get; } = [];
+    public List<string>? Order { get; set; }
+    public Task<IdentityRateLimitDecision> ConsumeAsync(IdentityRateLimitRequest request, CancellationToken cancellationToken)
+    {
         ConsumeCalls++;
         Order?.Add("quota");
         Requests.Add(request);
-        if(FailNext){FailNext=false;throw new IdentityRateLimitUnavailableException();}
+        if (FailNext) { FailNext = false; throw new IdentityRateLimitUnavailableException(); }
         if (DenyNext)
         {
             DenyNext = false;
@@ -1685,75 +1757,87 @@ sealed class MemoryIdentityRateLimiter:IIdentityRateLimiter {
         _counts[key] = attempts + 1;
         return Task.FromResult(new IdentityRateLimitDecision(!denied, denied ? request.Now.AddMinutes(1) : null, denied ? 0 : Math.Max(0, 3 - attempts)));
     }
-    public Task<int> DeleteExpiredBatchAsync(int batchSize,CancellationToken cancellationToken)=>Task.FromResult(0);
-    public void Reset(){ConsumeCalls=0;DenyNext=false;FailNext=false;Requests.Clear();_counts.Clear();}
+    public Task<int> DeleteExpiredBatchAsync(int batchSize, CancellationToken cancellationToken) => Task.FromResult(0);
+    public void Reset() { ConsumeCalls = 0; DenyNext = false; FailNext = false; Requests.Clear(); _counts.Clear(); }
 }
-sealed class SessionPasswordChangeStore(string directory):IIdentityAdministrationStore {
+sealed class SessionPasswordChangeStore(string directory) : IIdentityAdministrationStore
+{
     private int _calls;
-    public int Calls=>_calls;
-    public List<string>? Order {get;set;}
-    public ChangePasswordOutcome? ForcedOutcome {get;set;}
-    public bool Fail {get;set;}
-    public Task<AdminUserDirectoryResponse> ListUsersAsync(AdminUserDirectoryQuery query,CancellationToken cancellationToken)=>throw new NotSupportedException();
-    public Task RecordSuccessfulListAsync(AdminUserDirectoryAudit audit,CancellationToken cancellationToken)=>throw new NotSupportedException();
-    public Task<AdminCreateUserOutcome> CreateUserAsync(AdminCreateUserCommand command,AdminTemporaryCredentialFactory credentialFactory,CancellationToken cancellationToken)=>throw new NotSupportedException();
-    public Task<int> TombstoneExpiredReceiptsAsync(int batchSize,CancellationToken cancellationToken)=>throw new NotSupportedException();
-    public Task<AdminUserMutationOutcome> MutateUserAsync(AdminUserMutationCommand command,CancellationToken cancellationToken)=>throw new NotSupportedException();
-    public async Task<ChangePasswordOutcome> ChangePasswordAsync(ChangePasswordCommand command,IPasswordHasher<ApplicationUser> hasher,CancellationToken cancellationToken) {
+    public int Calls => _calls;
+    public List<string>? Order { get; set; }
+    public ChangePasswordOutcome? ForcedOutcome { get; set; }
+    public bool Fail { get; set; }
+    public Task<AdminUserDirectoryResponse> ListUsersAsync(AdminUserDirectoryQuery query, CancellationToken cancellationToken) => throw new NotSupportedException();
+    public Task RecordSuccessfulListAsync(AdminUserDirectoryAudit audit, CancellationToken cancellationToken) => throw new NotSupportedException();
+    public Task<AdminCreateUserOutcome> CreateUserAsync(AdminCreateUserCommand command, AdminTemporaryCredentialFactory credentialFactory, CancellationToken cancellationToken) => throw new NotSupportedException();
+    public Task<int> TombstoneExpiredReceiptsAsync(int batchSize, CancellationToken cancellationToken) => throw new NotSupportedException();
+    public Task<AdminUserMutationOutcome> MutateUserAsync(AdminUserMutationCommand command, CancellationToken cancellationToken) => throw new NotSupportedException();
+    public async Task<ChangePasswordOutcome> ChangePasswordAsync(ChangePasswordCommand command, IPasswordHasher<ApplicationUser> hasher, CancellationToken cancellationToken)
+    {
         Interlocked.Increment(ref _calls);
         Order?.Add("store");
-        if(Fail) throw new IdentityAdminUnavailableException();
-        if(ForcedOutcome is {} forced) return forced;
-        var options=new DbContextOptionsBuilder<ApplicationIdentityDbContext>()
-            .UseSqlite("Data Source="+Path.Combine(directory,"identity.db")).Options;
-        await using var database=new ApplicationIdentityDbContext(options);
-        var user=await database.Users.SingleOrDefaultAsync(x=>x.Id==command.ActorUserId && x.IsActive,cancellationToken);
-        if(user?.PasswordHash is null) return ChangePasswordOutcome.CredentialStateChanged;
-        if(hasher.VerifyHashedPassword(user,user.PasswordHash,command.CurrentPassword)==PasswordVerificationResult.Failed)
+        if (Fail) throw new IdentityAdminUnavailableException();
+        if (ForcedOutcome is { } forced) return forced;
+        var options = new DbContextOptionsBuilder<ApplicationIdentityDbContext>()
+            .UseSqlite("Data Source=" + Path.Combine(directory, "identity.db")).Options;
+        await using var database = new ApplicationIdentityDbContext(options);
+        var user = await database.Users.SingleOrDefaultAsync(x => x.Id == command.ActorUserId && x.IsActive, cancellationToken);
+        if (user?.PasswordHash is null) return ChangePasswordOutcome.CredentialStateChanged;
+        if (hasher.VerifyHashedPassword(user, user.PasswordHash, command.CurrentPassword) == PasswordVerificationResult.Failed)
             return ChangePasswordOutcome.CurrentPasswordInvalid;
-        if(hasher.VerifyHashedPassword(user,user.PasswordHash,command.NewPassword)!=PasswordVerificationResult.Failed)
+        if (hasher.VerifyHashedPassword(user, user.PasswordHash, command.NewPassword) != PasswordVerificationResult.Failed)
             return ChangePasswordOutcome.PasswordReuse;
-        user.PasswordHash=hasher.HashPassword(user,command.NewPassword);
-        user.PasswordChangedAt=command.Now;
-        user.MustChangePassword=false;
-        user.ManagementVersion=checked(user.ManagementVersion+1);
-        user.UpdatedAt=command.Now;
-        user.ConcurrencyStamp=Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
-        user.SecurityStamp=Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        user.PasswordHash = hasher.HashPassword(user, command.NewPassword);
+        user.PasswordChangedAt = command.Now;
+        user.MustChangePassword = false;
+        user.ManagementVersion = checked(user.ManagementVersion + 1);
+        user.UpdatedAt = command.Now;
+        user.ConcurrencyStamp = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        user.SecurityStamp = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         await database.SaveChangesAsync(cancellationToken);
         return ChangePasswordOutcome.Succeeded;
     }
 }
-sealed class ReadyIdentityReadiness:IIdentityReadiness {
-    public Task<IdentityReadinessResult> CheckAsync(CancellationToken cancellationToken)=>
-        Task.FromResult(new IdentityReadinessResult(true,"ready",Array.Empty<string>()));
+sealed class ReadyIdentityReadiness : IIdentityReadiness
+{
+    public Task<IdentityReadinessResult> CheckAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(new IdentityReadinessResult(true, "ready", Array.Empty<string>()));
 }
-sealed class UnavailableIdentityReadiness:IIdentityReadiness {
-    public int Calls {get;private set;}
-    public Task<IdentityReadinessResult> CheckAsync(CancellationToken cancellationToken) {
+sealed class UnavailableIdentityReadiness : IIdentityReadiness
+{
+    public int Calls { get; private set; }
+    public Task<IdentityReadinessResult> CheckAsync(CancellationToken cancellationToken)
+    {
         Calls++;
-        return Task.FromResult(new IdentityReadinessResult(false,"identity_rate_limit_key_missing",new[]{"secret-key-id"}));
+        return Task.FromResult(new IdentityReadinessResult(false, "identity_rate_limit_key_missing", new[] { "secret-key-id" }));
     }
 }
-sealed class MemoryAuthenticationAuditStore:IAuthenticationAuditStore {
-    public bool FailWrites {get;set;}
-    public List<AuthenticationAuditRecord> Events {get;}=[];
-    public Task WriteAsync(AuthenticationAuditRecord record,CancellationToken cancellationToken=default) {
-        if(FailWrites) throw new AuthenticationAuditUnavailableException();
+sealed class MemoryAuthenticationAuditStore : IAuthenticationAuditStore
+{
+    public bool FailWrites { get; set; }
+    public List<AuthenticationAuditRecord> Events { get; } = [];
+    public Task WriteAsync(AuthenticationAuditRecord record, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (FailWrites) throw new AuthenticationAuditUnavailableException();
         Events.Add(record);
         return Task.CompletedTask;
     }
 }
-sealed class CaptureLogs(System.Text.StringBuilder text):ILoggerProvider {
-    public ILogger CreateLogger(string categoryName)=>new Capture(text);
-    public void Dispose(){}
-    sealed class Capture(System.Text.StringBuilder text):ILogger {
-        public IDisposable? BeginScope<TState>(TState state) where TState:notnull=>null;
-        public bool IsEnabled(LogLevel level)=>level>=LogLevel.Information;
-        public void Log<TState>(LogLevel level,EventId id,TState state,Exception? exception,Func<TState,Exception?,string> format) {
-            lock(text) {
-                text.AppendLine(format(state,exception));
-                if(exception is not null) text.AppendLine(exception.ToString());
+sealed class CaptureLogs(System.Text.StringBuilder text) : ILoggerProvider
+{
+    public ILogger CreateLogger(string categoryName) => new Capture(text);
+    public void Dispose() { }
+    sealed class Capture(System.Text.StringBuilder text) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel level) => level >= LogLevel.Information;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> format)
+        {
+            lock (text)
+            {
+                text.AppendLine(format(state, exception));
+                if (exception is not null) text.AppendLine(exception.ToString());
             }
         }
     }
@@ -1761,20 +1845,24 @@ sealed class CaptureLogs(System.Text.StringBuilder text):ILoggerProvider {
 
 // Preserve the real JSON repository and HTTP pipeline, but expose a bounded listing
 // like PostgreSQL. This isolates the route's erroneous dependency on list pagination.
-sealed class LimitedTestRepository(NoteStore inner, ILogger<LimitedTestRepository> logger, bool fail):INoteRepository {
-    public const string ExceptionSentinel="test-only-exception-sentinel-49b18";
-    public const string LogMessage="Injected repository operation failed.";
-    public async Task<IReadOnlyList<Note>> List(string userId, CancellationToken cancellationToken=default) {
-        if(fail) {
-            try {throw new InvalidOperationException(ExceptionSentinel);}
-            catch(InvalidOperationException error) {logger.LogWarning(error, LogMessage); throw new NoteRepositoryUnavailableException(error);}
+sealed class LimitedTestRepository(NoteStore inner, ILogger<LimitedTestRepository> logger, bool fail) : INoteRepository
+{
+    public const string ExceptionSentinel = "test-only-exception-sentinel-49b18";
+    public const string LogMessage = "Injected repository operation failed.";
+    public async Task<IReadOnlyList<Note>> List(string userId, CancellationToken cancellationToken = default)
+    {
+        if (fail)
+        {
+            try { throw new InvalidOperationException(ExceptionSentinel); }
+            catch (InvalidOperationException error) { logger.LogWarning(error, LogMessage); throw new NoteRepositoryUnavailableException(error); }
         }
-        return (await inner.List(userId,cancellationToken)).Take(1).ToArray();
+        return (await inner.List(userId, cancellationToken)).Take(1).ToArray();
     }
-    public Task<Note?> Get(string userId,string id,CancellationToken cancellationToken=default)=>inner.Get(userId,id,cancellationToken);
-    public Task<Note> Create(string userId,NoteInput input,CancellationToken cancellationToken=default)=>inner.Create(userId,input,cancellationToken);
-    public Task<Note?> Update(string userId,string id,NoteInput input,CancellationToken cancellationToken=default)=>inner.Update(userId,id,input,cancellationToken);
-    public Task<bool> Delete(string userId,string id,int expectedRevision,CancellationToken cancellationToken=default)=>inner.Delete(userId,id,expectedRevision,cancellationToken);
-    public Task<Note?> SavePhase(string userId,string id,string stage,SavePhaseRequest request,CancellationToken cancellationToken=default)=>inner.SavePhase(userId,id,stage,request,cancellationToken);
-    public Task<Note?> ValidatePhase(string userId,string id,string stage,ValidatePhaseRequest request,CancellationToken cancellationToken=default)=>inner.ValidatePhase(userId,id,stage,request,cancellationToken);
+    public Task<NotePage> Summaries(string userId, string query, int limit, NoteCursor? after, CancellationToken cancellationToken) => inner.Summaries(userId, query, limit, after, cancellationToken);
+    public Task<Note?> Get(string userId, string id, CancellationToken cancellationToken = default) => inner.Get(userId, id, cancellationToken);
+    public Task<Note> Create(string userId, NoteInput input, CancellationToken cancellationToken = default, string? correlationId = null) => inner.Create(userId, input, cancellationToken, correlationId);
+    public Task<Note?> Update(string userId, string id, NoteInput input, CancellationToken cancellationToken = default, string? correlationId = null) => inner.Update(userId, id, input, cancellationToken, correlationId);
+    public Task<bool> Delete(string userId, string id, int expectedRevision, CancellationToken cancellationToken = default, string? correlationId = null) => inner.Delete(userId, id, expectedRevision, cancellationToken, correlationId);
+    public Task<Note?> SavePhase(string userId, string id, string stage, SavePhaseRequest request, CancellationToken cancellationToken = default, string? correlationId = null) => inner.SavePhase(userId, id, stage, request, cancellationToken, correlationId);
+    public Task<Note?> ValidatePhase(string userId, string id, string stage, ValidatePhaseRequest request, CancellationToken cancellationToken = default, string? correlationId = null) => inner.ValidatePhase(userId, id, stage, request, cancellationToken, correlationId);
 }

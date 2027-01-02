@@ -42,9 +42,19 @@
   cursor: pointer;
 }
 
-.sidebar-collapsed .sidebar-logout { margin: 12px; padding: 0; }
-.sidebar-collapsed .logout-label { display: none; }
-.sidebar-collapsed .session-error { position: absolute; left: 72px; bottom: 12px; width: 280px; }
+.sidebar-collapsed .sidebar-logout {
+  margin: 12px;
+  padding: 0;
+}
+.sidebar-collapsed .logout-label {
+  display: none;
+}
+.sidebar-collapsed .session-error {
+  position: absolute;
+  left: 72px;
+  bottom: 12px;
+  width: 280px;
+}
 
 .session-error {
   display: flex;
@@ -59,7 +69,6 @@
   color: #ffc0c0;
   font-size: 12px;
 }
-
 
 @media (min-width: 768px) and (max-width: 1100px) {
   header {
@@ -166,11 +175,35 @@
   }
 }
 
-@media (max-width: 580px) { .session-user-button strong, .session-user-button span { max-width: 90px; } header { gap: 8px; } header > div:not(.session) { min-width: 0; } }
+@media (max-width: 580px) {
+  .session-user-button strong,
+  .session-user-button span {
+    max-width: 90px;
+  }
+  header {
+    gap: 8px;
+  }
+  header > div:not(.session) {
+    min-width: 0;
+  }
+}
 
 @media (max-width: 580px) {
-  header { flex-wrap: wrap; }
-  .session { flex-basis: 100%; margin-left: 0; gap: 8px; flex-wrap: wrap; justify-content: space-between; }
-  .session-user-button strong, .session-user-button span { max-width: min(190px, 45vw); }
-  .language-selector button { min-height: 40px; }
+  header {
+    flex-wrap: wrap;
+  }
+  .session {
+    flex-basis: 100%;
+    margin-left: 0;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .session-user-button strong,
+  .session-user-button span {
+    max-width: min(190px, 45vw);
+  }
+  .language-selector button {
+    min-height: 40px;
+  }
 }

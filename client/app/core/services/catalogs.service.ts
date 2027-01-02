@@ -1,12 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Observable, catchError, map, shareReplay, throwError } from 'rxjs';
-import {
-  CatalogItem,
-  CatalogKey,
-  CatalogQuery,
-  CatalogResponse,
-} from '../models/catalog.model';
+import { CatalogItem, CatalogKey, CatalogQuery, CatalogResponse } from '../models/catalog.model';
 
 const API_URL = '/api/catalogs';
 
@@ -48,12 +43,18 @@ export class CatalogsService {
     return items.find((item) => item.code === code)?.label ?? missing;
   }
 
-  selectable(items: readonly CatalogItem[], selected: string | readonly string[] = []): CatalogItem[] {
+  selectable(
+    items: readonly CatalogItem[],
+    selected: string | readonly string[] = [],
+  ): CatalogItem[] {
     const selectedCodes = new Set(Array.isArray(selected) ? selected : [selected]);
     return this.dedupe(items).filter((item) => item.active || selectedCodes.has(item.code));
   }
 
-  private normalize(response: CatalogResponse, requestedKeys: readonly CatalogKey[]): CatalogResponse {
+  private normalize(
+    response: CatalogResponse,
+    requestedKeys: readonly CatalogKey[],
+  ): CatalogResponse {
     const catalogs: Partial<Record<CatalogKey, CatalogItem[]>> = {};
     for (const key of requestedKeys) catalogs[key] = this.dedupe(response.catalogs?.[key] ?? []);
     return {
@@ -76,7 +77,8 @@ export class CatalogsService {
       });
     }
     return [...byCode.values()].sort(
-      (left, right) => left.sortOrder - right.sortOrder || left.label.localeCompare(right.label, 'es'),
+      (left, right) =>
+        left.sortOrder - right.sortOrder || left.label.localeCompare(right.label, 'es'),
     );
   }
 

@@ -6,6 +6,19 @@ namespace Notes.Api.Catalogs;
 
 public sealed class PostgresCatalogRepository(PostgresDataSources database, ILogger<PostgresCatalogRepository> logger) : ICatalogRepository
 {
+    // A single read with no rows checks the same columns and partitions as GetAsync.
+    // The table names come exclusively from the fixed registry.
+    private static readonly string ReadinessSql = string.Join(" UNION ALL ",
+        CatalogRegistry.TableNames.Select(table =>
+            $"SELECT id, code, label, sort_order, is_active, version, stage_codes FROM app.{table} WHERE false"));
+
+    internal static async Task CheckReadinessAsync(NpgsqlDataSource source, CancellationToken cancellationToken)
+    {
+        await using var command = source.CreateCommand(ReadinessSql);
+        command.CommandTimeout = 3;
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<CatalogOptionRecord>>> GetAsync(
         IReadOnlyCollection<string> keys,
         string? stage,

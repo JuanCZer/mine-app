@@ -12,8 +12,5 @@ declare module 'node:url' {
 }
 
 declare module 'less' {
-  export function render(
-    input: string,
-    options?: { filename?: string },
-  ): Promise<{ css: string }>;
+  export function render(input: string, options?: { filename?: string }): Promise<{ css: string }>;
 }
